@@ -15,6 +15,8 @@ import { StartsOnField, startsOnShortLabel } from '@/components/recurring/Starts
 import { getCancunToday } from '@/lib/cancunDate';
 import { fetchPackageMemberOptions, firstNameOf, type PackageMemberOption } from '@/lib/sharedPackageMembers';
 import { findRecurringSpotConflicts, formatShortDate, addDaysISO, type FutureSpotConflict } from '@/lib/pendingRecurringMove';
+import { CadenceSelect } from '@/components/recurring/CadenceSelect';
+import { mondayOf, firstWeekdayOnOrAfter } from '@/lib/recurringCadence';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -59,6 +61,10 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
   // Same "Starting from" behaviour as the open-spot flow: today = as before,
   // a future date means lessons only start from that date.
   const [startsOn, setStartsOn] = useState(getCancunToday());
+  // Frecuencia (every 1–4 weeks). For n > 1 the phase is picked
+  // automatically: the first week from the start date that does not collide,
+  // so a spot can interleave with another student's every-N-weeks spot.
+  const [intervalWeeks, setIntervalWeeks] = useState(1);
   // Paused-slot overlaps waiting for confirmation: the new spot is created
   // as TEMPORARY and ends on the day the paused slot resumes.
   const [confirmFuture, setConfirmFuture] = useState<{ weekday: number; future: FutureSpotConflict[] }[] | null>(null);
@@ -72,6 +78,7 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
       setPackageId('');
       setNoPackageOverride(false);
       setStartsOn(getCancunToday());
+      setIntervalWeeks(1);
       setAttendeeIds(null);
       setAttendeeOptions([]);
     }
@@ -132,7 +139,14 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
     );
   };
 
-  const handleSave = async (confirmedEndsOn?: Map<number, string | null> | null) => {
+  // Chosen phase per weekday (first lesson date + cadence anchor), kept across
+  // the paused-slot confirmation step.
+  const [pendingPhases, setPendingPhases] = useState<Map<number, { firstDate: string; anchor: string }> | null>(null);
+
+  const handleSave = async (
+    confirmedEndsOn?: Map<number, string | null> | null,
+    confirmedPhases?: Map<number, { firstDate: string; anchor: string }> | null,
+  ) => {
     if (!user?.id) {
       toast({ title: 'Sign in required', variant: 'destructive' });
       return;
@@ -163,21 +177,44 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
       // Lessons span 2 slots). A paused slot does NOT block: the new spot
       // is created as temporary and ends when the pause lifts.
       let endsOnMap: Map<number, string | null>;
-      if (confirmedEndsOn) {
+      let phases: Map<number, { firstDate: string; anchor: string }>;
+      if (confirmedEndsOn && confirmedPhases) {
         endsOnMap = confirmedEndsOn;
+        phases = confirmedPhases;
       } else {
         endsOnMap = new Map();
+        phases = new Map();
         const futureChecks: { weekday: number; future: FutureSpotConflict[] }[] = [];
+        const baseDate = future ? startsOn : today;
         for (const weekday of selectedDays) {
-          const res = await findRecurringSpotConflicts({
-            weekday,
-            startTime: normalizedTime,
-            durationMinutes: parseInt(duration, 10),
-            lessonType,
-            coachId: user.id,
-            effectiveDate: future ? startsOn : today,
-          });
-          if (res.hard.length > 0) {
+          // Weekly: one phase. Every N weeks: try each of the N phases from
+          // the start date and keep the first one with no hard conflict.
+          const firstCandidate = firstWeekdayOnOrAfter(baseDate, weekday);
+          let res: Awaited<ReturnType<typeof findRecurringSpotConflicts>> | null = null;
+          let chosen: { firstDate: string; anchor: string } | null = null;
+          let firstRes: typeof res = null;
+          for (let k = 0; k < Math.max(1, intervalWeeks); k++) {
+            const firstDate = addDaysISO(firstCandidate, 7 * k);
+            const anchor = mondayOf(firstDate);
+            const r = await findRecurringSpotConflicts({
+              weekday,
+              startTime: normalizedTime,
+              durationMinutes: parseInt(duration, 10),
+              lessonType,
+              coachId: user.id,
+              effectiveDate: baseDate,
+              intervalWeeks,
+              intervalAnchor: anchor,
+            });
+            if (!firstRes) firstRes = r;
+            if (r.hard.length === 0) {
+              res = r;
+              chosen = { firstDate, anchor };
+              break;
+            }
+          }
+          if (!res || !chosen) res = firstRes!;
+          if (!chosen) {
             toast({
               title: 'Horario ocupado',
               description: `Ya hay un alumno en ${res.hard[0]}.`,
@@ -186,11 +223,13 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
             setSaving(false);
             return;
           }
+          phases.set(weekday, chosen);
           endsOnMap.set(weekday, res.future[0]?.resumesOn ?? null);
           if (res.future.length > 0) futureChecks.push({ weekday, future: res.future });
         }
         if (futureChecks.length > 0) {
           setPendingEndsOn(endsOnMap);
+          setPendingPhases(phases);
           setConfirmFuture(futureChecks);
           setSaving(false);
           return;
@@ -203,7 +242,12 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
           ? attendeeIds
           : null;
 
-      const rows = selectedDays.map((weekday) => ({
+      const rows = selectedDays.map((weekday) => {
+        const ph = phases.get(weekday);
+        // Interleaved phase starts after the chosen start date: record it as
+        // starts_on so the spot shows "Empieza el …" from the right week.
+        const shifted = !!ph && ph.firstDate > firstWeekdayOnOrAfter(future ? startsOn : today, weekday);
+        return {
         student_id: effectiveStudentId,
         weekday,
         start_time: normalizedTime,
@@ -213,9 +257,12 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
         attendee_ids: slotAttendeeIds,
         is_active: true,
         coach_id: user.id,
-        starts_on: future ? startsOn : null,
+        starts_on: shifted ? ph!.firstDate : future ? startsOn : null,
         ends_on: endsOnMap.get(weekday) ?? null,
-      }));
+        interval_weeks: intervalWeeks,
+        interval_anchor: ph?.anchor ?? null,
+        };
+      });
       const { error } = await supabase.from('recurring_lesson_slots').insert(rows);
       if (error) throw error;
 
@@ -279,9 +326,15 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
         console.warn('notify-admin (recurring_schedule_created) failed:', e);
       }
 
+      const firstDates = rows
+        .map((r) => phases.get(r.weekday)?.firstDate)
+        .filter(Boolean) as string[];
       toast({
         title: selectedDays.length > 1 ? `${selectedDays.length} recurring spots added` : 'Recurring spot added',
-        description: 'Future lessons will be auto-created.',
+        description:
+          intervalWeeks > 1 && firstDates.length > 0
+            ? `Cada ${intervalWeeks} semanas · primera clase ${firstDates.map((d) => formatShortDate(d, 'es')).join(', ')}.`
+            : 'Future lessons will be auto-created.',
       });
       onSlotAdded?.();
       onOpenChange(false);
@@ -459,6 +512,13 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
             </label>
           </div>
 
+          <CadenceSelect value={intervalWeeks} onChange={setIntervalWeeks} />
+          {intervalWeeks > 1 && (
+            <p className="text-[11px] text-ivory/50 -mt-2">
+              Si la semana de inicio está ocupada por otro alumno cada {intervalWeeks} semanas, se intercala automáticamente en la siguiente semana libre.
+            </p>
+          )}
+
           <StartsOnField value={startsOn} onChange={setStartsOn} labelClassName="text-xs" />
 
           <label className="flex items-center gap-2 text-xs text-ivory/70 cursor-pointer">
@@ -484,7 +544,7 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
       </DialogContent>
     </Dialog>
 
-    <AlertDialog open={!!confirmFuture} onOpenChange={(o) => { if (!o) { setConfirmFuture(null); setPendingEndsOn(null); } }}>
+    <AlertDialog open={!!confirmFuture} onOpenChange={(o) => { if (!o) { setConfirmFuture(null); setPendingEndsOn(null); setPendingPhases(null); } }}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Horario pausado — agendar temporal</AlertDialogTitle>
@@ -502,9 +562,11 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
           <AlertDialogAction
             onClick={() => {
               const endsOn = pendingEndsOn;
+              const ph = pendingPhases;
               setConfirmFuture(null);
               setPendingEndsOn(null);
-              handleSave(endsOn);
+              setPendingPhases(null);
+              handleSave(endsOn, ph);
             }}
           >
             Agendar temporal
