@@ -246,12 +246,14 @@ export function StudentBottomNav() {
             role="dialog"
             aria-modal="true"
             aria-label={t('misc.navMenuTitle')}
-            className="absolute left-1/2 -translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom,0px)+96px)] w-[92vw] max-w-[340px] rounded-3xl overflow-hidden animate-in zoom-in-95 fade-in slide-in-from-bottom-2 duration-200"
+            className="absolute left-1/2 -translate-x-1/2 bottom-[calc(env(safe-area-inset-bottom,0px)+84px)] w-[92vw] max-w-[340px] rounded-3xl overflow-hidden animate-in zoom-in-95 fade-in slide-in-from-bottom-2 duration-200"
             style={{
-              background: tierNavBg,
+              // Ventana del menú +: mismo obscuro que CoachBottomNav
+              // (Santiago, 28 nov 2026) — sin tinte del plan.
+              background: 'rgba(8,14,11,0.92)',
               backdropFilter: 'blur(24px)',
               WebkitBackdropFilter: 'blur(24px)',
-              border: `1px solid ${tierBorder}`,
+              border: '1px solid rgba(255,255,255,0.08)',
               boxShadow: '0 18px 50px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.04) inset',
             }}
           >
@@ -343,18 +345,22 @@ export function StudentBottomNav() {
           // se repinta tarde y la barra aparece a media pantalla.
           transform: 'translate3d(0, 0, 0)',
           willChange: 'transform',
-          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
+          // Pegada al borde inferior igual que CoachBottomNav (Santiago,
+          // 28 nov 2026): solo el safe-area, sin los 16px extra.
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
         }}
         aria-label={t('misc.navPrimary')}
       >
         <div
           className="pointer-events-auto flex items-center justify-between px-3 py-2 rounded-full mx-auto w-[95vw] max-w-xl"
           style={{
-            background: tierNavBg,
+            // Píldora obscura igual que CoachBottomNav (Santiago, 28 nov
+            // 2026): mismo fondo, sin tinte del plan ni borde de tier.
+            // Solo cambia el estilo — los ítems de alumnos quedan igual.
+            background: 'rgba(8,14,11,0.92)',
             backdropFilter: 'blur(20px)',
             WebkitBackdropFilter: 'blur(20px)',
             border: '1px solid rgba(255,255,255,0.08)',
-            borderTop: `1px solid ${tierBorder}`,
             boxShadow: '0 10px 32px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.05)',
           }}
         >
