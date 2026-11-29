@@ -81,6 +81,7 @@ import { VideoDetailModal } from '@/components/VideoDetailModal';
 import { AddLessonModal } from '@/components/AddLessonModal';
 import { AddPaymentModal } from '@/components/AddPaymentModal';
 import { AddPackageModal } from '@/components/AddPackageModal';
+import { ShareLessonButton } from '@/components/ShareLessonButton';
 import { RebalanceLessonsDialog } from '@/components/RebalanceLessonsDialog';
 import { rebalanceAndRegenerate } from '@/lib/rebalanceStudentLessons';
 import { EditPackageModal } from '@/components/EditPackageModal';
@@ -521,6 +522,7 @@ function AdminLessonCard({ lesson, studentId, profileId, packages, lessons: allL
                     <Pencil className="h-3.5 w-3.5" />
                     Edit
                   </Button>
+                  <ShareLessonButton lessonId={lesson.id} />
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button

@@ -1,1 +1,1 @@
-{"rewrites":[{"destination":"/index.html","source":"/(.*)"}]}
+{"rewrites":[{"source":"/c/:token","destination":"/api/share-lesson?token=:token"},{"source":"/((?!api/).*)","destination":"/index.html"}]}

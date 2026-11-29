@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { consumePostAuthRedirect } from '@/lib/postAuthRedirect';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -192,7 +193,7 @@ export default function StudentOnboarding() {
         }
         setOnboardingSeenAt(data.onboarding_seen_at);
         void refreshProfile();
-        navigate('/', { replace: true });
+        navigate(consumePostAuthRedirect() || '/', { replace: true });
       } else {
         toast({
           variant: 'destructive',

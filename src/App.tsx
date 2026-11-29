@@ -80,6 +80,7 @@ import PaymentSuccess from "./pages/PaymentSuccess";
 import NotFound from "./pages/NotFound";
 import NotAuthorized from "./pages/NotAuthorized";
 import SharedVideo from "./pages/SharedVideo";
+import SharedLesson from "./pages/SharedLesson";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import { useAuth } from "@/contexts/AuthContext";
 import { getStaffLandingRoute } from "@/lib/staffLanding";
@@ -156,6 +157,7 @@ const App = () => (
             <Route path="/auth/reset" element={<ResetPassword />} />
             {/* Public shared video page (no auth required) */}
             <Route path="/v/:videoId" element={<SharedVideo />} />
+            <Route path="/clase/:token" element={<SharedLesson />} />
             <Route path="/privacidad" element={<PrivacyPolicy />} />
             <Route path="/not-authorized" element={
               <ProtectedRoute>

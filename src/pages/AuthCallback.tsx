@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { consumePostAuthRedirect } from '@/lib/postAuthRedirect';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Loader2 } from 'lucide-react';
@@ -44,7 +45,7 @@ export default function AuthCallback() {
             navigate('/dashboard', { replace: true });
             return;
           }
-          navigate(await resolveLanding(session.user.id), { replace: true });
+          navigate(consumePostAuthRedirect() || await resolveLanding(session.user.id), { replace: true });
         } else {
           // No session yet, wait for auth state change
           const { data: { subscription } } = supabase.auth.onAuthStateChange(
@@ -57,7 +58,7 @@ export default function AuthCallback() {
                   navigate('/dashboard', { replace: true });
                   return;
                 }
-                navigate(await resolveLanding(session.user.id), { replace: true });
+                navigate(consumePostAuthRedirect() || await resolveLanding(session.user.id), { replace: true });
               }
             }
           );

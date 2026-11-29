@@ -16,6 +16,7 @@ import googleLogo from '@/assets/brands/google.svg';
 import { AuthHero } from '@/components/marketing/AuthHero';
 import { MarketingShowcase } from '@/components/marketing/MarketingShowcase';
 import { z } from 'zod';
+import { consumePostAuthRedirect } from '@/lib/postAuthRedirect';
 import ApexBrand, { ApexMark } from '@/components/ApexBrand';
 
 const authSchema = z.object({
@@ -226,6 +227,12 @@ export default function Auth() {
           supabase.auth.signOut();
           return;
         }
+      }
+      // Shared lesson link (/clase/:token) asked to come back after login.
+      const pendingRedirect = consumePostAuthRedirect();
+      if (pendingRedirect) {
+        navigate(pendingRedirect, { replace: true });
+        return;
       }
       if (role === 'admin' || role === 'coach') {
         navigate('/admin');
