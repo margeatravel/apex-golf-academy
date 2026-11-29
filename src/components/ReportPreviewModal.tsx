@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -159,18 +159,30 @@ export function ReportPreviewModal({ open, onOpenChange, report, studentId, stud
 
   // Lesson Report PDF — same visual template as the Scoring Report,
   // accent color driven by the student's plan.
-  const handleDownloadPDF = async () => {
-    let tier: string | null = 'free';
-    try {
-      const { data } = await supabase
-        .from('profiles')
-        .select('plan_tier, manual_plan_override, override_expires_at, trial_ends_at')
-        .eq('id', studentId)
-        .maybeSingle();
-      tier = getEffectivePlan((data ?? null) as any);
-    } catch {
-      /* fall back to neutral theme */
-    }
+  // The plan tier is fetched when the modal opens, NOT inside the click
+  // handler: an await before doc.save() loses the tap's user activation and
+  // iOS Safari then silently blocks the download (same rule as plan PDFs).
+  const [pdfTier, setPdfTier] = useState<string | null>('free');
+  useEffect(() => {
+    if (!open || !studentId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await supabase
+          .from('profiles')
+          .select('plan_tier, manual_plan_override, override_expires_at, trial_ends_at')
+          .eq('id', studentId)
+          .maybeSingle();
+        if (!cancelled) setPdfTier(getEffectivePlan((data ?? null) as any));
+      } catch {
+        /* fall back to neutral theme */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, studentId]);
+
+  const handleDownloadPDF = () => {
+    const tier = pdfTier;
     generateLessonReportPdf({
       studentName,
       content: report,
