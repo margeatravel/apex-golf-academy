@@ -1,6 +1,6 @@
 // Public lesson share links (/c/:token).
 // - Anyone: preview only (student first name, coach, date, 1-2 lines of notes, thumbnail).
-// - Logged-in user with a completed profile: full lesson (all notes + signed videos).
+// - The lesson's own student (or family parent / staff), logged in with a completed profile: full lesson.
 // Video files are NEVER returned without login.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
 
@@ -103,7 +103,10 @@ Deno.serve(async (req) => {
     // Who is asking?
     const authHeader = req.headers.get('Authorization') || '';
     const jwt = authHeader.replace(/^Bearer\s+/i, '');
-    let access: 'login' | 'profile' | 'full' = 'login';
+    // The link is an invitation for the lesson's OWN student to open it in
+    // their account. Full lesson only for: that student, their family parent
+    // (family_links), the lesson's Coach, or admin. Anyone else logged in: 'private'.
+    let access: 'login' | 'profile' | 'private' | 'full' = 'login';
     if (jwt) {
       const { data: u } = await admin.auth.getUser(jwt);
       const user = u?.user;
@@ -112,9 +115,18 @@ Deno.serve(async (req) => {
           admin.from('profiles').select('onboarding_completed, onboarding_seen_at, full_name').eq('id', user.id).maybeSingle(),
           admin.from('user_roles').select('role').eq('user_id', user.id),
         ]);
-        const isStaffish = (roles || []).some((r: any) => ['admin', 'coach', 'staff'].includes(String(r.role)));
+        const roleSet = new Set((roles || []).map((r: any) => String(r.role)));
+        // Admin (owner) or the lesson's own Coach; other coaches only see their students.
+        const isStaffish = roleSet.has('admin') || (roleSet.has('coach') && user.id === lesson.coach_id);
+        let isOwner = !!lesson.student_id && user.id === lesson.student_id;
+        if (!isOwner && !isStaffish && lesson.student_id) {
+          const { data: isParent } = await admin.rpc('is_family_parent_of', { _parent: user.id, _child: lesson.student_id });
+          isOwner = isParent === true;
+        }
         const profileDone = !!prof && (!!prof.onboarding_completed || !!prof.onboarding_seen_at) && !!String(prof.full_name || '').trim();
-        access = isStaffish || profileDone ? 'full' : 'profile';
+        if (isStaffish) access = 'full';
+        else if (!isOwner) access = 'private';
+        else access = profileDone ? 'full' : 'profile';
       }
     }
 

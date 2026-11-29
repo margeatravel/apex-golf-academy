@@ -97,7 +97,7 @@ export function ShareLessonButton({ lessonId, className }: { lessonId: string; c
           <DialogHeader>
             <DialogTitle>Compartir clase</DialogTitle>
             <DialogDescription>
-              En WhatsApp se ve la foto y 1-2 líneas de las notas. Para ver la clase completa hay que iniciar sesión.
+              En WhatsApp se ve la foto y 1-2 líneas de las notas. Solo el alumno (y su familia) ve la clase completa al entrar a su cuenta.
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs font-mono break-all text-muted-foreground">

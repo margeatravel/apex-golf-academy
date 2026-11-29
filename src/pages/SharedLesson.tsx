@@ -33,7 +33,7 @@ interface FullVideo {
   thumbnail_url: string | null;
 }
 interface ShareResponse {
-  access: 'login' | 'profile' | 'full';
+  access: 'login' | 'profile' | 'private' | 'full';
   preview: Preview;
   invite_code?: string | null;
   full?: { videos: FullVideo[] };
@@ -152,7 +152,14 @@ export default function SharedLesson() {
             )}
 
             <div className="rounded-xl bg-[#4a7c59]/15 border border-[#4a7c59]/40 p-4 space-y-3 text-center">
-              {data.access === 'profile' ? (
+              {data.access === 'private' ? (
+                <>
+                  <p className="text-sm">Esta clase es privada. Solo {p.student_first_name || 'el alumno'} puede verla desde su cuenta.</p>
+                  <button className="text-sm text-[#F5F0E8]/80 underline" onClick={async () => { setPostAuthRedirect(here); await supabase.auth.signOut(); navigate('/auth'); }}>
+                    Entrar con otra cuenta
+                  </button>
+                </>
+              ) : data.access === 'profile' ? (
                 <>
                   <p className="text-sm">Completa tu perfil para ver la clase completa.</p>
                   <Button className="w-full bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#0d1410] font-semibold" onClick={goProfile}>
@@ -161,12 +168,12 @@ export default function SharedLesson() {
                 </>
               ) : (
                 <>
-                  <p className="text-sm">Crea tu cuenta para ver los videos y todas las notas.</p>
-                  <Button className="w-full bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#0d1410] font-semibold" onClick={() => goAuth(true)}>
-                    Crear cuenta
+                  <p className="text-sm">Entra a tu cuenta para ver los videos y todas las notas.</p>
+                  <Button className="w-full bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#0d1410] font-semibold" onClick={() => goAuth(false)}>
+                    Iniciar sesión
                   </Button>
-                  <button className="text-sm text-[#F5F0E8]/80 underline" onClick={() => goAuth(false)}>
-                    Ya tengo cuenta, iniciar sesión
+                  <button className="text-sm text-[#F5F0E8]/80 underline" onClick={() => goAuth(true)}>
+                    Aún no tengo cuenta, crearla
                   </button>
                 </>
               )}
@@ -191,6 +198,9 @@ export default function SharedLesson() {
                 )}
               </section>
             ))}
+            <Button asChild variant="outline" className="w-full border-[#F0C040]/40 text-[#F5F0E8] hover:bg-white/10">
+              <Link to="/videos">Ver todos mis videos</Link>
+            </Button>
             {!(data.full?.videos || []).length && (
               <p className="text-[#F5F0E8]/70">Esta clase todavía no tiene videos.</p>
             )}
