@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
 
     const { data: lesson } = await admin
       .from('lessons')
-      .select('id, lesson_date, lesson_time, lesson_type, coach_notes, student_id, coach_id')
+      .select('id, lesson_date, lesson_time, lesson_type, student_id, coach_id')
       .eq('id', link.lesson_id).maybeSingle();
     if (!lesson) return json({ error: 'not_found' }, 404);
 
@@ -85,7 +85,9 @@ Deno.serve(async (req) => {
     }
 
     const firstThumb = vids.find((v: any) => v.thumbnail_url)?.thumbnail_url ?? null;
-    const notesSource = lesson.coach_notes || vids.find((v: any) => v.coach_feedback)?.coach_feedback || vids.find((v: any) => v.description)?.description || '';
+    // lessons.coach_notes holds admin/payment info ("Pending — $1,500 MXN owed"),
+    // so it is NEVER shared. Only the per-video notes are.
+    const notesSource = vids.find((v: any) => v.coach_feedback)?.coach_feedback || vids.find((v: any) => v.description)?.description || '';
 
     const preview = {
       student_first_name: studentFirst,
@@ -138,7 +140,6 @@ Deno.serve(async (req) => {
     }
 
     const full = {
-      coach_notes: lesson.coach_notes,
       videos: await Promise.all(vids.map(async (v: any) => ({
         id: v.id,
         title: v.title,

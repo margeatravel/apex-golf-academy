@@ -36,7 +36,7 @@ interface ShareResponse {
   access: 'login' | 'profile' | 'full';
   preview: Preview;
   invite_code?: string | null;
-  full?: { coach_notes: string | null; videos: FullVideo[] };
+  full?: { videos: FullVideo[] };
 }
 
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -174,12 +174,6 @@ export default function SharedLesson() {
           </>
         ) : (
           <>
-            {data.full?.coach_notes && (
-              <div className="rounded-xl border border-[#F0C040]/25 bg-white/5 p-4">
-                <p className="text-xs uppercase tracking-wider text-[#F0C040] mb-1">Notas del Coach</p>
-                <p className="text-[#F5F0E8]/90 leading-relaxed whitespace-pre-line">{data.full.coach_notes}</p>
-              </div>
-            )}
             {(data.full?.videos || []).map((v) => (
               <section key={v.id} className="space-y-2">
                 <div className="rounded-2xl overflow-hidden bg-black border border-white/10">
@@ -197,8 +191,8 @@ export default function SharedLesson() {
                 )}
               </section>
             ))}
-            {!data.full?.coach_notes && !(data.full?.videos || []).length && (
-              <p className="text-[#F5F0E8]/70">Esta clase todavía no tiene videos ni notas.</p>
+            {!(data.full?.videos || []).length && (
+              <p className="text-[#F5F0E8]/70">Esta clase todavía no tiene videos.</p>
             )}
           </>
         )}
