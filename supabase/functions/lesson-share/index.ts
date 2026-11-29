@@ -67,7 +67,7 @@ Deno.serve(async (req) => {
 
     const { data: videos } = await admin
       .from('videos')
-      .select('id, title, description, coach_feedback, next_steps, file_url, thumbnail_url, created_at')
+      .select('id, title, description, coach_feedback, next_steps, file_url, file_type, thumbnail_url, created_at')
       .eq('lesson_id', lesson.id)
       .order('created_at', { ascending: true });
     const vids = videos || [];
@@ -84,7 +84,9 @@ Deno.serve(async (req) => {
       return /^https?:\/\//i.test(url) ? url : null;
     }
 
-    const firstThumb = vids.find((v: any) => v.thumbnail_url)?.thumbnail_url ?? null;
+    // Preview image: first video thumbnail, else the first photo itself.
+    const firstThumb = vids.find((v: any) => v.thumbnail_url)?.thumbnail_url
+      ?? vids.find((v: any) => v.file_type === 'image')?.file_url ?? null;
     // lessons.coach_notes holds admin/payment info ("Pending — $1,500 MXN owed"),
     // so it is NEVER shared. Only the per-video notes are.
     const notesSource = vids.find((v: any) => v.coach_feedback)?.coach_feedback || vids.find((v: any) => v.description)?.description || '';
@@ -158,6 +160,7 @@ Deno.serve(async (req) => {
         description: v.description,
         coach_feedback: v.coach_feedback,
         next_steps: v.next_steps,
+        file_type: v.file_type,
         file_url: await sign(v.file_url, 60 * 60),
         thumbnail_url: await sign(v.thumbnail_url, 60 * 60),
       }))),

@@ -29,6 +29,7 @@ interface FullVideo {
   description: string | null;
   coach_feedback: string | null;
   next_steps: string | null;
+  file_type?: string | null;
   file_url: string | null;
   thumbnail_url: string | null;
 }
@@ -181,18 +182,34 @@ export default function SharedLesson() {
           </>
         ) : (
           <>
-            {(data.full?.videos || []).map((v) => (
+            {(() => {
+              const vs = data.full?.videos || [];
+              const shared = vs.length > 1 && vs.every((x) => (x.coach_feedback || x.description || '') === (vs[0].coach_feedback || vs[0].description || '')) ? (vs[0].coach_feedback || vs[0].description) : null;
+              return shared ? (
+                <div className="rounded-xl border border-[#F0C040]/25 bg-white/5 p-4">
+                  <p className="text-xs uppercase tracking-wider text-[#F0C040] mb-1">Notas del Coach</p>
+                  <p className="text-[#F5F0E8]/90 leading-relaxed whitespace-pre-line">{shared}</p>
+                </div>
+              ) : null;
+            })()}
+            {(data.full?.videos || []).map((v, _i, all) => (
               <section key={v.id} className="space-y-2">
                 <div className="rounded-2xl overflow-hidden bg-black border border-white/10">
-                  {v.file_url ? (
+                  {v.file_url && v.file_type === 'image' ? (
+                    <img src={v.file_url} alt={v.title || 'Foto de la clase'} className="w-full h-auto max-h-[80vh] object-contain bg-black" loading="lazy" />
+                  ) : v.file_url ? (
                     <video controls playsInline preload="metadata" className="w-full h-auto max-h-[80vh] bg-black" src={v.file_url} poster={v.thumbnail_url || undefined} />
                   ) : (
                     <div className="aspect-video flex items-center justify-center"><PlayCircle className="h-10 w-10 text-white/40" /></div>
                   )}
                 </div>
                 {v.title && <h2 className="font-semibold">{v.title}</h2>}
-                {v.coach_feedback && <p className="text-[#F5F0E8]/85 whitespace-pre-line">{v.coach_feedback}</p>}
-                {!v.coach_feedback && v.description && <p className="text-[#F5F0E8]/85 whitespace-pre-line">{v.description}</p>}
+                {!(all.length > 1 && all.every((x) => (x.coach_feedback || x.description || '') === (all[0].coach_feedback || all[0].description || ''))) && (
+                  <>
+                    {v.coach_feedback && <p className="text-[#F5F0E8]/85 whitespace-pre-line">{v.coach_feedback}</p>}
+                    {!v.coach_feedback && v.description && <p className="text-[#F5F0E8]/85 whitespace-pre-line">{v.description}</p>}
+                  </>
+                )}
                 {v.next_steps && (
                   <p className="text-sm text-[#F5F0E8]/75 whitespace-pre-line"><span className="text-[#F0C040]">Siguientes pasos: </span>{v.next_steps}</p>
                 )}
