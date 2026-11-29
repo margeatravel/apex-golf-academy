@@ -35,6 +35,8 @@ interface Props {
   childId: string;
   visibility?: Visibility;
   canCreateReport?: boolean;
+  /** Parents can generate + download, but not save to student_reports. */
+  canSaveReport?: boolean;
 }
 
 /**
@@ -65,7 +67,7 @@ function FamilyMediaTile({ item, fallbackLabel, untitled }: { item: any; fallbac
   );
 }
 
-export function ChildOverview({ childId, visibility, canCreateReport = true }: Props) {
+export function ChildOverview({ childId, visibility, canCreateReport = true, canSaveReport = true }: Props) {
   const v = { ...DEFAULT_VISIBILITY, ...(visibility ?? {}) };
   const { t } = useLanguage();
   const qc = useQueryClient();
@@ -399,6 +401,7 @@ export function ChildOverview({ childId, visibility, canCreateReport = true }: P
               onOpenChange={(o) => !o && setReportPreview(null)}
               report={reportPreview.report}
               studentId={childId}
+              canSave={canSaveReport}
               studentName={reportPreview.studentName}
               dateStart={reportPreview.dateStart}
               dateEnd={reportPreview.dateEnd}

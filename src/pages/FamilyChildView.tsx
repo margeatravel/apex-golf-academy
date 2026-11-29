@@ -96,7 +96,8 @@ export default function FamilyChildView() {
       </header>
 
       <main className="px-4 py-4 space-y-4 max-w-2xl mx-auto">
-        <ChildOverview childId={childId!} visibility={(link as any).visibility as Visibility} canCreateReport={false} />
+        {/* Parents can create/download their child's lesson report (generate-student-report already authorizes family parents). */}
+        <ChildOverview childId={childId!} visibility={(link as any).visibility as Visibility} canCreateReport canSaveReport={false} />
       </main>
     </div>
   );

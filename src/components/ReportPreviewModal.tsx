@@ -24,6 +24,8 @@ interface ReportPreviewModalProps {
   dateEnd: string;
   onRegenerate: () => void;
   onSaved: () => void;
+  /** false for family parents: they can download the PDF but student_reports RLS doesn't let them save. */
+  canSave?: boolean;
 }
 
 // Strip characters jsPDF helvetica can't render (emojis, non-Latin1) and
@@ -54,7 +56,7 @@ function markdownToLines(md: string): { text: string; level: 'h1' | 'h2' | 'h3' 
   return lines;
 }
 
-export function ReportPreviewModal({ open, onOpenChange, report, studentId, studentName, dateStart, dateEnd, onRegenerate, onSaved }: ReportPreviewModalProps) {
+export function ReportPreviewModal({ open, onOpenChange, report, studentId, studentName, dateStart, dateEnd, onRegenerate, onSaved, canSave = true }: ReportPreviewModalProps) {
   const [saving, setSaving] = useState(false);
   const [downloadingVideos, setDownloadingVideos] = useState(false);
   const [shareWithStudent, setShareWithStudent] = useState(false);
@@ -236,10 +238,12 @@ export function ReportPreviewModal({ open, onOpenChange, report, studentId, stud
         </div>
 
         <div className="shrink-0 flex flex-wrap gap-2">
-          <Button onClick={handleSave} disabled={saving} className="bg-[#4a7c59] hover:bg-[#3d6b4a]">
-            {saving ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Save className="h-4 w-4 mr-1" />}
-            {t('reports.saveReport')}
-          </Button>
+          {canSave && (
+            <Button onClick={handleSave} disabled={saving} className="bg-[#4a7c59] hover:bg-[#3d6b4a]">
+              {saving ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Save className="h-4 w-4 mr-1" />}
+              {t('reports.saveReport')}
+            </Button>
+          )}
           <Button variant="outline" onClick={handleDownloadPDF}>
             <Download className="h-4 w-4 mr-1" /> {t('reports.pdf')}
           </Button>
