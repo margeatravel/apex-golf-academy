@@ -32,6 +32,27 @@ export function SlotTile({ slot, compact = false, onClick }: Props) {
   const sub = slot.lesson_type ? `${slot.lesson_type}` : '';
   const hasRemaining =
     slot.package_remaining != null && (slot.kind === 'fixed' || slot.kind === 'one_time');
+  // Weekly attendance confirmation: only on lesson-backed tiles that are
+  // still scheduled (a cancelled lesson already shows the decline by being
+  // cancelled; completed ones no longer need it). Compact mini-calendar
+  // tiles stay clean — the chip lives on the full Live Calendar.
+  const confirmation = slot.confirmation;
+  const showConfirmation =
+    !!confirmation && !!slot.lesson_id && slot.status === 'scheduled' && !compact;
+  const confirmationTone = !confirmation
+    ? null
+    : confirmation.confirmed >= confirmation.total
+      ? { text: '#7CC598', bg: 'rgba(74,124,89,0.30)', border: 'rgba(124,197,152,0.55)' }
+      : confirmation.confirmed > 0
+        ? { text: '#F0C040', bg: 'rgba(240,192,64,0.18)', border: 'rgba(240,192,64,0.55)' }
+        : { text: '#9CA3AF', bg: 'rgba(156,163,175,0.15)', border: 'rgba(156,163,175,0.40)' };
+  const confirmationLabel = !confirmation
+    ? ''
+    : confirmation.confirmed >= confirmation.total
+      ? '✓ Confirmado'
+      : confirmation.confirmed > 0
+        ? `✓ ${confirmation.confirmed}/${confirmation.total}`
+        : 'Sin confirmar';
 
   return (
     <button
@@ -155,6 +176,29 @@ export function SlotTile({ slot, compact = false, onClick }: Props) {
       {sub && !compact && (
         <div className="truncate" style={{ fontSize: 10, opacity: 0.75 }}>
           {sub}
+        </div>
+      )}
+      {showConfirmation && confirmationTone && (
+        <div className="mt-1">
+          <span
+            className="inline-block rounded px-1 py-[1px] font-semibold"
+            style={{
+              color: confirmationTone.text,
+              background: confirmationTone.bg,
+              border: `1px solid ${confirmationTone.border}`,
+              fontSize: 9,
+              lineHeight: 1.2,
+            }}
+            title={
+              confirmation!.confirmed >= confirmation!.total
+                ? 'All attendees confirmed this lesson'
+                : confirmation!.confirmed > 0
+                  ? `${confirmation!.confirmed} of ${confirmation!.total} attendees confirmed`
+                  : 'Nobody confirmed this lesson yet'
+            }
+          >
+            {confirmationLabel}
+          </span>
         </div>
       )}
     </button>

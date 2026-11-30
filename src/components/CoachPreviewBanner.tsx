@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Eye, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -10,8 +10,11 @@ export default function CoachPreviewBanner({ label, forceShow }: { label?: strin
   const { role, previewCoachId, previewCoachLabel: storedLabel, clearCoachPreview } = useAuth();
   const previewCoachLabel = label ?? storedLabel;
   const navigate = useNavigate();
+  const location = useLocation();
 
   if (!forceShow && (role !== 'admin' || !previewCoachId)) return null;
+  // Locked confirmation screen: no banner, only the confirmation.
+  if (!forceShow && (location.pathname === '/confirmar' || location.pathname.startsWith('/confirmar/'))) return null;
 
   return (
     <div

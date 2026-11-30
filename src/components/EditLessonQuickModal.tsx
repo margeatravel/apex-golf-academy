@@ -43,6 +43,36 @@ export function EditLessonQuickModal({ open, onOpenChange, lesson }: EditLessonQ
   const [sharedMembersByPkg, setSharedMembersByPkg] = useState<Record<string, string[]>>({});
   const [openOriginalSlot, setOpenOriginalSlot] = useState(false);
   const [recurringSlot, setRecurringSlot] = useState<any | null>(null);
+  const [confirmations, setConfirmations] = useState<Array<{ student_id: string; name: string; status: string | null }>>([]);
+
+  // Weekly attendance confirmations for this lesson (one row per attendee).
+  useEffect(() => {
+    if (!lesson?.id || !open) { setConfirmations([]); return; }
+    let cancelled = false;
+    (async () => {
+      const [{ data: attRows }, { data: confRows }] = await Promise.all([
+        supabase.from('lesson_attendees').select('lesson_id, student_id').eq('lesson_id', lesson.id),
+        // 'lesson_confirmations' is not in the generated DB types yet (new
+        // table from the weekly-confirmation migration) — cast like the
+        // codebase does for untyped RPCs.
+        supabase.from('lesson_confirmations' as any).select('lesson_id, student_id, status').eq('lesson_id', lesson.id),
+      ]);
+      const attendeeIds = (attRows || []).map((r: any) => r.student_id).filter(Boolean);
+      const ids = attendeeIds.length > 0 ? attendeeIds : (lesson.student_id ? [lesson.student_id] : []);
+      if (ids.length === 0) { if (!cancelled) setConfirmations([]); return; }
+      const { data: profs } = await supabase.from('profiles').select('id, full_name, email').in('id', ids);
+      const nameById = new Map<string, string>((profs || []).map((p: any) => [p.id, p.full_name || p.email || 'Alumno']));
+      const statusById = new Map<string, string>((confRows || []).map((c: any) => [c.student_id, c.status]));
+      if (!cancelled) {
+        setConfirmations(ids.map((id: string) => ({
+          student_id: id,
+          name: nameById.get(id) || 'Alumno',
+          status: statusById.get(id) ?? null,
+        })));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [lesson?.id, open]);
 
   const isRecurring = !!lesson?.recurring_slot_id;
   const isSkipped = !!lesson?.skipped;
@@ -503,6 +533,28 @@ export function EditLessonQuickModal({ open, onOpenChange, lesson }: EditLessonQ
               </p>
             )}
           </div>
+
+          {confirmations.length > 0 && (
+            <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3">
+              <Label>Asistencia confirmada</Label>
+              {confirmations.map((c) => (
+                <div key={c.student_id} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="truncate">{c.name}</span>
+                  <span
+                    className={
+                      c.status === 'confirmed'
+                        ? 'shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold text-[#7CC598] bg-[#4a7c59]/20 border border-[#4a7c59]/40'
+                        : c.status === 'declined'
+                          ? 'shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold text-red-300 bg-red-500/10 border border-red-500/30'
+                          : 'shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground bg-muted/40 border border-border'
+                    }
+                  >
+                    {c.status === 'confirmed' ? '✓ Confirmado' : c.status === 'declined' ? '✗ No viene' : 'Sin confirmar'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {showOpenSlotCheckbox && (
             <label className="flex items-start gap-2 rounded-md border border-border bg-muted/20 p-3 cursor-pointer">

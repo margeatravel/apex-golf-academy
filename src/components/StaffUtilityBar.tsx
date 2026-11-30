@@ -26,6 +26,7 @@ export function StaffUtilityBar() {
     '/auth/forgot',
     '/auth/reset',
     '/not-authorized',
+    '/confirmar',
   ];
   if (hidden.some((p) => location.pathname === p || location.pathname.startsWith(p + '/'))) {
     return null;

@@ -65,11 +65,18 @@ export function StudentBottomNav() {
   const isOnboarding = location.pathname.startsWith('/onboarding');
   const hiddenRoutes = ['/plans', '/videos/upload', '/ai-coach'];
   const isHidden = hiddenRoutes.includes(location.pathname);
+  // Weekly attendance confirmation (/confirmar/:token) is a locked screen:
+  // no sidebar, no pill, no "+" menu — only the confirmation itself. A
+  // student opening the email on their phone (already signed in) must not
+  // see any navigation. Unlike hiddenRoutes above, this also hides the
+  // desktop sidebar (which otherwise shows on every student page).
+  const isConfirmRoute =
+    location.pathname === '/confirmar' || location.pathname.startsWith('/confirmar/');
 
   const shellVisible = !!user && !isAuthPage && !isCoachRoute && !isOnboarding;
   // Desktop sidebar shows on every student page; the floating mobile pill
   // keeps its original hidden-routes behaviour.
-  useDesktopSidebarBodyClass(shellVisible);
+  useDesktopSidebarBodyClass(shellVisible && !isConfirmRoute);
 
   const canLogRound = hasProZoneAccess(effectivePlan, graceUntil, trialEndsAt);
 
@@ -195,6 +202,8 @@ export function StudentBottomNav() {
   return (
     <>
       {/* ─────────────── DESKTOP SIDEBAR (lg+ only) ─────────────── */}
+      {/* Hidden on the locked confirmation screen (/confirmar). */}
+      {!isConfirmRoute && (
       <aside
         className="hidden lg:flex fixed left-0 top-0 bottom-0 z-50 w-60 flex-col gap-1 px-3 py-5"
         aria-label={t('misc.navPrimary')}
@@ -236,9 +245,10 @@ export function StudentBottomNav() {
           ))}
         </div>
       </aside>
+      )}
 
       {/* Floating menu window (mobile only) — compact window above the bar */}
-      {menuOpen && !isHidden && (
+      {menuOpen && !isHidden && !isConfirmRoute && (
         <div className="lg:hidden fixed inset-0 z-[60]">
           {/* Invisible click-catcher to close (no full-screen dim) */}
           <div className="absolute inset-0" onClick={() => setMenuOpen(false)} />
@@ -332,8 +342,8 @@ export function StudentBottomNav() {
 
       {/* Floating pill nav — Oura style (mobile / tablet only) */}
       <nav
-        hidden={isHidden}
-        className={`${isHidden ? 'hidden' : ''} lg:hidden fixed inset-x-0 bottom-0 z-50 pointer-events-none`}
+        hidden={isHidden || isConfirmRoute}
+        className={`${isHidden || isConfirmRoute ? 'hidden' : ''} lg:hidden fixed inset-x-0 bottom-0 z-50 pointer-events-none`}
         style={{
           // Anchor to the viewport bottom edge directly (no transform-based
           // centering): guarantees the bar never detaches mid-screen on iOS

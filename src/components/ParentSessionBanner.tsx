@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Users, LogOut } from 'lucide-react';
@@ -12,6 +13,7 @@ const STORAGE_KEY = 'apex_parent_session';
  */
 export function ParentSessionBanner() {
   const { user, signOut } = useAuth();
+  const location = useLocation();
   const [active, setActive] = useState(false);
   const [studentName, setStudentName] = useState<string>('');
 
@@ -41,6 +43,8 @@ export function ParentSessionBanner() {
   }, [active, user]);
 
   if (!active || !user) return null;
+  // Locked confirmation screen: no banner, only the confirmation.
+  if (location.pathname === '/confirmar' || location.pathname.startsWith('/confirmar/')) return null;
 
   const handleExit = async () => {
     sessionStorage.removeItem(STORAGE_KEY);

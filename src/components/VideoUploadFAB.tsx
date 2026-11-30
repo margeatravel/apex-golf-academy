@@ -86,6 +86,9 @@ export function VideoUploadFAB() {
   const isCoachRoute = location.pathname.startsWith('/admin');
   const hiddenRoutes = ['/plans', '/videos/upload'];
   const isHiddenStudentRoute = hiddenRoutes.includes(location.pathname);
+  // Locked confirmation screen: no floating upload button.
+  const isConfirmRoute =
+    location.pathname === '/confirmar' || location.pathname.startsWith('/confirmar/');
 
   // Free / Member tier cannot upload videos — they see a teaser on /videos instead.
   const canAccessVideos = hasVideosAccess(
@@ -567,7 +570,7 @@ export function VideoUploadFAB() {
     }
   };
 
-  if (!user || isAuthPage || isCoachRoute || isHiddenStudentRoute) return null;
+  if (!user || isAuthPage || isCoachRoute || isHiddenStudentRoute || isConfirmRoute) return null;
 
   // Video Analysis is paid per use and available to every plan.
   // Profile Video upload is now available to every member.

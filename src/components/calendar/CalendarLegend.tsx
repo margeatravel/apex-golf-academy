@@ -29,6 +29,23 @@ export function CalendarLegend({ compact = false }: { compact?: boolean }) {
           </span>
         );
       })}
+      {/* Weekly attendance confirmation chips (Live Calendar tiles). */}
+      <span className="inline-flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="inline-block rounded px-1 font-semibold"
+          style={{ fontSize: compact ? 8 : 9, color: '#7CC598', background: 'rgba(74,124,89,0.30)', border: '1px solid rgba(124,197,152,0.55)' }}
+        >
+          ✓ Confirmado
+        </span>
+        <span
+          aria-hidden="true"
+          className="inline-block rounded px-1 font-semibold"
+          style={{ fontSize: compact ? 8 : 9, color: '#9CA3AF', background: 'rgba(156,163,175,0.15)', border: '1px solid rgba(156,163,175,0.40)' }}
+        >
+          Sin confirmar
+        </span>
+      </span>
     </div>
   );
 }

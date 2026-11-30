@@ -79,7 +79,8 @@ type EventType =
   | "payment_received"
   | "video_uploaded_for_analysis"
   | "package_purchased"
-  | "recurring_schedule_created";
+  | "recurring_schedule_created"
+  | "weekly_attendance_summary";
 
 interface NotifyPayload {
   eventType: EventType;
@@ -114,6 +115,13 @@ interface NotifyPayload {
   dayOfWeek?: string;          // e.g. "Monday"
   durationMinutes?: number | string;
   weeksGenerated?: number | string;
+
+  // weekly_attendance_summary (Sunday night: who confirmed next week's lessons)
+  weekLabel?: string;          // e.g. "semana del 2026-12-07 al 2026-12-13"
+  summaryConfirmed?: string[]; // "Name — Mon 10:00 AM Range ✓"
+  summaryPartial?: string[];   // confirmed some, declined others
+  summaryDeclined?: string[];  // said they won't come (lesson cancelled)
+  summaryNoResponse?: string[]; // no answer yet
 }
 
 const escapeHtml = (s: string) =>
@@ -402,6 +410,31 @@ function build(p: NotifyPayload): BuildResult {
           (weeks ? cardRow("Generated", weeks) : ""),
         ctaText: "View Schedule",
         ctaHref: `${APP_URL}/admin/recurring-schedules`,
+      };
+    }
+    case "weekly_attendance_summary": {
+      const group = (title: string, lines?: string[]) =>
+        lines && lines.length > 0
+          ? `<p style="margin:14px 0 4px;color:#EF9F27;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;">${escapeHtml(title)} (${lines.length})</p>` +
+            lines.map((l) => `<p style="margin:0 0 4px;color:#f5f0e8;font-size:14px;line-height:1.5;">${escapeHtml(l)}</p>`).join("")
+          : "";
+      const total =
+        (p.summaryConfirmed?.length || 0) +
+        (p.summaryPartial?.length || 0) +
+        (p.summaryDeclined?.length || 0) +
+        (p.summaryNoResponse?.length || 0);
+      return {
+        subject: `Resumen de asistencia · ${p.weekLabel || "próxima semana"} · ${p.summaryConfirmed?.length || 0}/${total} confirmaron`,
+        icon: "✅",
+        title: "Resumen de confirmaciones",
+        subtitle: `Asistencia de la ${p.weekLabel || "próxima semana"} — las clases sin confirmar siguen reservadas`,
+        detailsHtml:
+          group("Confirmaron", p.summaryConfirmed) +
+          group("Confirmaron en parte", p.summaryPartial) +
+          group("No vienen (lugar liberado)", p.summaryDeclined) +
+          group("Sin responder", p.summaryNoResponse),
+        ctaText: "Ver calendario",
+        ctaHref: `${APP_URL}/admin/calendar`,
       };
     }
   }

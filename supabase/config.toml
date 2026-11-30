@@ -33,6 +33,14 @@ project_id = "qitqwtuqcgyedgqcyojq"
     verify_jwt = false
   [functions.send-daily-lesson-reminders]
     verify_jwt = false
+  # Weekly attendance confirmation (Santiago, 30 Nov 2026): pg_cron calls
+  # these with Bearer <token de internal_cron_tokens>, que NO es un JWT.
+  [functions.send-weekly-confirmation]
+    verify_jwt = false
+  [functions.confirm-attendance]
+    verify_jwt = false
+  [functions.send-weekly-attendance-summary]
+    verify_jwt = false
   [functions.send-package-completed-email]
     verify_jwt = false
   # pg_cron llama a esta funcion con Bearer <token de internal_cron_tokens>,

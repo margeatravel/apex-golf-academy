@@ -40,6 +40,12 @@ export interface SlotItem {
   subscription_tier?: 'scratch' | 'pro' | 'apex' | null;
   /** Lessons left in the student's package (computePackageCounts remaining). Null = no package. */
   package_remaining?: number | null;
+  /**
+   * Weekly attendance confirmation for this lesson (lesson_confirmations):
+   * how many of the lesson's attendees confirmed. Only set on lesson-backed
+   * tiles. confirmed === total → all confirmed; 0 → nobody answered yet.
+   */
+  confirmation?: { confirmed: number; total: number } | null;
   /** Original source row, for downstream actions/edits. */
   raw?: any;
 }

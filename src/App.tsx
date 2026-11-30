@@ -80,7 +80,7 @@ import PaymentSuccess from "./pages/PaymentSuccess";
 import NotFound from "./pages/NotFound";
 import NotAuthorized from "./pages/NotAuthorized";
 import SharedVideo from "./pages/SharedVideo";
-import SharedLesson from "./pages/SharedLesson";
+import ConfirmAttendance from "./pages/ConfirmAttendance";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import { useAuth } from "@/contexts/AuthContext";
 import { getStaffLandingRoute } from "@/lib/staffLanding";
@@ -157,7 +157,9 @@ const App = () => (
             <Route path="/auth/reset" element={<ResetPassword />} />
             {/* Public shared video page (no auth required) */}
             <Route path="/v/:videoId" element={<SharedVideo />} />
-            <Route path="/clase/:token" element={<SharedLesson />} />
+            {/* Weekly attendance confirmation — locked public page, no auth.
+                Global nav/FABs/banners hide on /confirmar routes. */}
+            <Route path="/confirmar/:token" element={<ConfirmAttendance />} />
             <Route path="/privacidad" element={<PrivacyPolicy />} />
             <Route path="/not-authorized" element={
               <ProtectedRoute>

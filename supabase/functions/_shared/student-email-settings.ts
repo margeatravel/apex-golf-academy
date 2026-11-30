@@ -18,7 +18,8 @@ export type StudentEmailTemplateKey =
   | "video_uploaded"
   | "parent_access"
   | "family_invite"
-  | "blocked_date";
+  | "blocked_date"
+  | "weekly_confirmation";
 
 export interface StudentEmailSettings {
   enabled: boolean;
@@ -46,6 +47,7 @@ const DEFAULT_TEMPLATES: Record<StudentEmailTemplateKey, boolean> = {
   parent_access: true,
   family_invite: true,
   blocked_date: true,
+  weekly_confirmation: true,
 };
 
 const DEFAULT_BCC: Record<StudentEmailTemplateKey, boolean> = Object.fromEntries(
@@ -144,6 +146,21 @@ const S: Strings = {
   subj_video_coach: { es: "Nuevo video agregado a tu cuenta 🎬", en: "New Video Added to Your Account! 🎬" },
   subj_video_self: { es: "Tu video se subió correctamente ✅", en: "Your Video Upload is Complete ✅" },
   subj_reminder: { es: "Recordatorio de tu clase de hoy ⛳", en: "Reminder of your lesson today ⛳" },
+  subj_weekly_confirm: { es: "Confirma tu asistencia de la próxima semana ⛳", en: "Confirm your attendance for next week ⛳" },
+
+  // Weekly attendance confirmation
+  weekly_confirm_title: { es: "Confirma tu asistencia", en: "Confirm your attendance" },
+  weekly_confirm_subtitle: { es: "Tu semana con tu Coach", en: "Your week with your Coach" },
+  weekly_confirm_intro: {
+    es: "Estas son tus clases de la próxima semana. Toca el botón y confirma a cuáles vas — puedes confirmar una, las dos o ninguna.",
+    en: "These are your lessons for next week. Tap the button and confirm which ones you'll attend — you can confirm one, both, or neither.",
+  },
+  weekly_confirm_cta: { es: "Confirmar mi asistencia de esta semana", en: "Confirm my attendance for this week" },
+  weekly_confirm_close: {
+    es: "Si no vas a una clase, avísanos desde ahí mismo para liberar tu lugar. Puedes cambiar tu respuesta hasta que empiece tu clase.",
+    en: "If you can't make a lesson, let us know right there so we can free your spot. You can change your answer until your lesson starts.",
+  },
+  weekly_confirm_lesson_line: { es: "Clase {n} de {m} · te quedan {x}", en: "Lesson {n} of {m} · {x} left" },
 
   // Reminder
   reminder_title: { es: "Recordatorio de tu clase de hoy", en: "Reminder of your lesson today" },

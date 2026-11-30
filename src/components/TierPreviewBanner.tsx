@@ -23,6 +23,8 @@ export default function TierPreviewBanner() {
   if (role !== 'admin' || !previewTier) return null;
   // Hide while the admin is actually inside the coach portal
   if (location.pathname.startsWith('/admin')) return null;
+  // Locked confirmation screen: no banner, only the confirmation.
+  if (location.pathname === '/confirmar' || location.pathname.startsWith('/confirmar/')) return null;
 
   const tierLabel = TIER_LABELS[previewTier] ?? previewTier;
   const label = tierLabel;

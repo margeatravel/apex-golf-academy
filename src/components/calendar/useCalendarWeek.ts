@@ -81,6 +81,42 @@ export function useCalendarWeek(weekDates: Date[]) {
       const { data: lessons = [] } = await lessonsQuery;
       const movedKeys = await fetchMovedOccurrenceKeys((recurring || []) as any, startDate, endDate, coachId);
 
+      // ── weekly attendance confirmations for this week's lessons
+      // (lesson_confirmations: one row per attendee per lesson).
+      const confirmationByLesson = new Map<string, { confirmed: number; total: number }>();
+      {
+        const lessonIds = (lessons || []).map((l: any) => l.id).filter(Boolean);
+        if (lessonIds.length > 0) {
+          const [{ data: confRows = [] }, { data: attRows = [] }] = await Promise.all([
+            supabase.from('lesson_confirmations' as any).select('lesson_id, student_id, status').in('lesson_id', lessonIds),
+            supabase.from('lesson_attendees').select('lesson_id, student_id').in('lesson_id', lessonIds),
+          ]);
+          const attendeesByLesson = new Map<string, Set<string>>();
+          (attRows || []).forEach((r: any) => {
+            const s = attendeesByLesson.get(r.lesson_id) ?? new Set<string>();
+            s.add(r.student_id);
+            attendeesByLesson.set(r.lesson_id, s);
+          });
+          const confirmedByLesson = new Map<string, Set<string>>();
+          (confRows || []).forEach((r: any) => {
+            if (r.status !== 'confirmed') return;
+            const s = confirmedByLesson.get(r.lesson_id) ?? new Set<string>();
+            s.add(r.student_id);
+            confirmedByLesson.set(r.lesson_id, s);
+          });
+          for (const l of lessons || []) {
+            const attendees = attendeesByLesson.get(l.id);
+            const total = attendees && attendees.size > 0 ? attendees.size : (l.student_id ? 1 : 0);
+            if (total > 0) {
+              confirmationByLesson.set(l.id, {
+                confirmed: confirmedByLesson.get(l.id)?.size ?? 0,
+                total,
+              });
+            }
+          }
+        }
+      }
+
       // ── blocks in range
       const blocksQuery = supabase
         .from('coach_availability_blocks')
@@ -325,6 +361,7 @@ export function useCalendarWeek(weekDates: Date[]) {
                 has_active_subscription: hasPaidSub(sid),
                 subscription_tier: tierOf(sid),
                 package_remaining: remainingOf(sid, pkgId),
+                confirmation: confirmationByLesson.get(lessonHere.id) ?? null,
                 raw: { lesson: lessonHere, recurring: r },
               });
               }
@@ -463,6 +500,7 @@ export function useCalendarWeek(weekDates: Date[]) {
             has_active_subscription: hasPaidSub(l.student_id),
                 subscription_tier: tierOf(l.student_id),
             package_remaining: remainingOf(l.student_id, l.package_id),
+            confirmation: confirmationByLesson.get(l.id) ?? null,
             raw: { lesson: l },
           });
         }
