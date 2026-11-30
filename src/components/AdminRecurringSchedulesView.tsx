@@ -904,8 +904,9 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                           <p className="text-[11px] text-muted-foreground text-center pt-2">—</p>
                         ) : (
                           (() => {
-                            const am = byDay[d].filter((s: any) => parseInt(s.start_time.split(':')[0], 10) < 12);
-                            const pm = byDay[d].filter((s: any) => parseInt(s.start_time.split(':')[0], 10) >= 12);
+                            // Mañana = antes de la 1:00pm (las 12:00pm quedan en la mañana, no en la tarde).
+                            const am = byDay[d].filter((s: any) => parseInt(s.start_time.split(':')[0], 10) < 13);
+                            const pm = byDay[d].filter((s: any) => parseInt(s.start_time.split(':')[0], 10) >= 13);
                             const renderSlot = (s: any) => {
                               if (s.__open) {
                                 return (
