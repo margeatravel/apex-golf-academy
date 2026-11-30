@@ -17,6 +17,7 @@ import { SocialFooter } from '@/components/SocialFooter';
 import { LinkCoachCard } from '@/components/LinkCoachCard';
 import { RequireCoachModal } from '@/components/RequireCoachModal';
 import { formatLessonDate, formatLessonTime, getLessonCalendarParts, getLessonSortKey, getTodayInAppTimezone } from '@/lib/formatLessonDateTime';
+import { formatLessonDuration } from '@/lib/formatDuration';
 import { fmtMXN } from '@/lib/formatCurrency';
 import { buildWeightedLessonNumberMap, computePackageCounts, getWeightedLessonCount } from '@/lib/lessonPackageUsage';
 import { isEffectivelyTaken } from '@/lib/lessonStatus';
@@ -651,7 +652,7 @@ export default function StudentLessons() {
               {/* One meta line: time · duration */}
               <div className="text-ivory/60 text-xs flex items-center gap-1 mt-1">
                 <Clock className="h-3 w-3" />
-                {formatLessonTime(lesson)} • {lesson.duration_minutes}m
+                {formatLessonTime(lesson)} • {formatLessonDuration(lesson.duration_minutes ?? 60, 'm')}
               </div>
               {attendeeLabel && (
                 <div className="text-ivory/60 text-xs flex items-center gap-1 mt-1">

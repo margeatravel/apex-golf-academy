@@ -6,6 +6,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { InternalHeader } from '@/components/InternalHeader';
 import { SocialFooter } from '@/components/SocialFooter';
 import { fmtSlotTime } from '@/components/FixedScheduleCalendar';
+import { formatLessonDuration } from '@/lib/formatDuration';
 import { Lock, Sparkles, ArrowRight, CalendarCheck, Loader2, Repeat } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -292,7 +293,7 @@ export default function StudentFixedSchedule() {
                     >
                       <p className="text-ivory font-heading text-lg">{fmtSlotTime(w.start_time)}</p>
                       <p className="text-ivory/50 text-xs mt-0.5">
-                        {w.duration_minutes} {t('misc.fixedScheduleMinShort')}{w.lesson_type ? ` · ${w.lesson_type}` : ''}
+                        {formatLessonDuration(w.duration_minutes)}{w.lesson_type ? ` · ${w.lesson_type}` : ''}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {w.offers.map((o) => (
@@ -334,7 +335,7 @@ export default function StudentFixedSchedule() {
               <div className="space-y-4 text-left">
                 {pending && (
                   <p>
-                    <strong>{weekdays[pending.weekday]} · {fmtSlotTime(pending.start_time)}</strong> ({pending.duration_minutes} {t('misc.fixedScheduleMinShort')})
+                    <strong>{weekdays[pending.weekday]} · {fmtSlotTime(pending.start_time)}</strong> ({formatLessonDuration(pending.duration_minutes)})
                   </p>
                 )}
                 <div>

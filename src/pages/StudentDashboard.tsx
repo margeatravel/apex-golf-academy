@@ -21,6 +21,7 @@ import { getFunctionErrorMessage } from '@/lib/functionError';
 import { format } from 'date-fns';
 import { localeFor } from '@/lib/uiLocale';
 import { formatLessonDate, formatLessonTime, getTodayInAppTimezone } from '@/lib/formatLessonDateTime';
+import { formatLessonDuration } from '@/lib/formatDuration';
 import { translateLessonType } from '@/lib/lessonTypeLabel';
 import { SocialFooter } from '@/components/SocialFooter';
 import { StudentSharedReports } from '@/components/StudentSharedReports';
@@ -870,7 +871,7 @@ export default function StudentDashboard() {
                 <span className="min-w-0">
                   <span className="block text-[10px] uppercase tracking-wide text-ivory/55">{t('dashboard.nextLesson')}</span>
                   <span className="block text-ivory text-[15px] font-semibold leading-tight truncate">
-                    {formatLessonDate(nextLesson, 'monthDay', localeFor(language))} · {formatLessonTime(nextLesson)} · {nextLesson.duration_minutes ?? 60} min{nextLesson.takenByName ? ` · ${t('ui.studentLessons.sharedPackageTag')}` : ''}
+                    {formatLessonDate(nextLesson, 'monthDay', localeFor(language))} · {formatLessonTime(nextLesson)} · {formatLessonDuration(nextLesson.duration_minutes ?? 60)}{nextLesson.takenByName ? ` · ${t('ui.studentLessons.sharedPackageTag')}` : ''}
                   </span>
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 ml-auto text-ivory/50" />
