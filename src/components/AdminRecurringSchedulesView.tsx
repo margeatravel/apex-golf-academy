@@ -35,7 +35,7 @@ import { StartsOnBadge } from '@/components/StartsOnBadge';
 import { PausedChip } from '@/components/recurring/PausedChip';
 import { EndsOnChip } from '@/components/recurring/EndsOnChip';
 import { CadenceBadge } from '@/components/recurring/CadenceBadge';
-import { getPendingMove, cancelPendingMove, normalizeTimeHM } from '@/lib/pendingRecurringMove';
+import { getPendingMove, cancelPendingMove, normalizeTimeHM, formatShortDate, pendingMoveLabel } from '@/lib/pendingRecurringMove';
 import { getCancunToday } from '@/lib/cancunDate';
 import { hasRemainingLessons } from '@/lib/packageStatus';
 import { computePackageCounts } from '@/lib/lessonPackageUsage';
@@ -902,22 +902,23 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
               const byDay: Record<number, any[]> = {};
               dayOrder.forEach((d) => (byDay[d] = []));
               const todayStr = getCancunToday();
-              // A slot with a scheduled move shows TWO normal cards: the leg in
-              // use until the effective date and the leg that starts on it.
+              // One card per slot: a scheduled move shows as ONE card (at the
+              // current day/time) with a gold "Cambia 16 dic" chip — never two
+              // cards for the same slot.
               const takenKeys = new Set<string>();
               slots.forEach((s: any) => {
                 const move = getPendingMove(s);
                 const upcoming = move && move.effectiveDate > todayStr;
                 if (upcoming) {
-                  // pending_wipe = scheduled lessons were deleted: no old leg to show.
+                  // pending_wipe = scheduled lessons were deleted: no old leg to show,
+                  // so the single card sits at the pending leg instead.
                   const wiped = s.pending_wipe === true;
-                  if (!wiped && byDay[s.weekday]) byDay[s.weekday].push({ ...s, __segment: 'current' });
-                  if (byDay[move!.weekday]) {
+                  if (!wiped && byDay[s.weekday]) byDay[s.weekday].push({ ...s });
+                  else if (byDay[move!.weekday]) {
                     byDay[move!.weekday].push({
                       ...s,
                       weekday: move!.weekday,
                       start_time: move!.startTime,
-                      __segment: 'pending',
                     });
                   }
                   if (!wiped) takenKeys.add(`${s.weekday}-${normalizeTimeHM(s.start_time)}`);
@@ -1019,9 +1020,49 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                               const sharedNames: string[] = s.shared_with ?? [];
                               const isShared = sharedNames.length > 0;
                               const tierStyle = subscriptionTierStyle(s.subscription_tier);
+                              // Paused slots render as one thin grey row, not a full card:
+                              // name, time, "Pausado hasta 9 dic" + "Cambia 16 dic" when a
+                              // scheduled change applies. Click opens the same action sheet.
+                              const pausedUntil = s.paused_until ? String(s.paused_until).substring(0, 10) : null;
+                              const isPaused = !!pausedUntil && pausedUntil > todayStr;
+                              if (isPaused) {
+                                const pausedMove = getPendingMove(s);
+                                const pausedHasMove = !!pausedMove && pausedMove.effectiveDate > todayStr;
+                                return (
+                                  <div
+                                    key={s.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => setSheet({ mode: 'claimed', slot: s })}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        setSheet({ mode: 'claimed', slot: s });
+                                      }
+                                    }}
+                                    className="rounded border border-white/5 bg-white/[0.03] opacity-65 hover:bg-white/10 transition-colors px-2 py-1.5 cursor-pointer"
+                                    title="Click for actions"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="min-w-0 text-xs font-medium text-foreground truncate">
+                                        {name}
+                                        <span className="text-muted-foreground font-normal"> · {fmtTime(s.start_time)}</span>
+                                      </div>
+                                      <span className="text-[11px] text-muted-foreground shrink-0">
+                                        Pausado hasta {formatShortDate(pausedUntil, 'es')}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] text-muted-foreground/80 truncate mt-0.5">
+                                      {pausedHasMove && pausedMove ? `Cambia ${formatShortDate(pausedMove.effectiveDate, 'es')} · ` : ''}
+                                      {s.lesson_type}
+                                      {s.package_id ? ' · pkg' : ''}
+                                    </div>
+                                  </div>
+                                );
+                              }
                               return (
                                 <div
-                                  key={s.__segment ? `${s.id}-${s.__segment}` : s.id}
+                                  key={s.id}
                                   role="button"
                                   tabIndex={0}
                                   onClick={() => setSheet({ mode: 'claimed', slot: s })}
@@ -1062,20 +1103,16 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                      {s.package_id && <span className="text-[#4a7c59]">· pkg</span>}
                                      {slotNeedsPackage(s) && (
                                        <span
-                                         className="inline-flex items-center rounded px-1 py-[1px] shrink-0 font-semibold"
-                                         style={{ background: 'rgba(245,158,11,0.18)', color: '#fbbf24', fontSize: 9 }}
-                                         title="El paquete ligado se agotó o está inactivo"
+                                         className="inline-flex items-center justify-center rounded-full shrink-0"
+                                         style={{ width: 16, height: 16, background: 'rgba(239,68,68,0.2)', color: '#f87171', fontSize: 11, fontWeight: 700, lineHeight: 1 }}
+                                         title="Sin paquete activo"
                                        >
-                                         Sin paquete activo
+                                         !
                                        </span>
                                      )}
-                                      <PendingMoveBadge
-                                        slot={s}
-                                        variant={s.__segment === 'current' ? 'until' : 'from'}
-                                      />
                                       <StartsOnBadge slot={s} />
-                                      {s.__segment !== 'pending' && <PausedChip slot={s} />}
-                                      {s.__segment !== 'pending' && <EndsOnChip slot={s} />}
+                                      <PausedChip slot={s} />
+                                      <EndsOnChip slot={s} />
                                      {isShared && (
                                        <Popover>
                                          <PopoverTrigger asChild>
@@ -1105,12 +1142,14 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                      )}
                                    </div>
                                   {(() => {
-                                    // Gold chips row: upcoming skipped weeks + legible cadence.
+                                    // Gold chips row: upcoming skipped weeks + scheduled change + legible cadence.
                                     // Only renders when there is something to show, so weekly
-                                    // slots with no absences keep the card exactly as before.
+                                    // slots with no absences and no change keep the card exactly as before.
                                     const upcomingSkipped: string[] = (skippedBySlot as Record<string, string[]>)[s.id] ?? [];
                                     const cadence = Number(s.interval_weeks ?? 1);
-                                    if (upcomingSkipped.length === 0 && cadence <= 1) return null;
+                                    const pendingMove = getPendingMove(s);
+                                    const hasUpcomingMove = !!pendingMove && pendingMove.effectiveDate > todayStr;
+                                    if (upcomingSkipped.length === 0 && cadence <= 1 && !hasUpcomingMove) return null;
                                     const openSkipModal = () => {
                                       setSkipDefaultDate(upcomingSkipped[0] ?? null);
                                       setSkipSlot(s);
@@ -1138,6 +1177,15 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                           >
                                             <CalendarOff className="h-3 w-3" />
                                             {skippedLabel(upcomingSkipped)}
+                                          </span>
+                                        )}
+                                        {hasUpcomingMove && pendingMove && (
+                                          <span
+                                            className="inline-flex items-center rounded-md px-2 py-[3px] font-semibold"
+                                            style={{ background: 'rgba(240,192,64,0.15)', color: '#F0C040', border: '1px solid rgba(240,192,64,0.4)', fontSize: 11 }}
+                                            title={pendingMoveLabel(pendingMove)}
+                                          >
+                                            Cambia {formatShortDate(pendingMove.effectiveDate, 'es')}
                                           </span>
                                         )}
                                         <CadenceBadge weeks={s.interval_weeks} />
@@ -1179,16 +1227,9 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                       onClick={(e) => {
                                         e.preventDefault();
                                         e.stopPropagation();
-                                         if (s.__segment) handleDeleteSegment(s);
-                                         else setPendingDeleteId(s.id);
-                                       }}
-                                       title={
-                                         s.__segment === 'current'
-                                           ? 'Remove this leg (new time starts today)'
-                                           : s.__segment === 'pending'
-                                           ? 'Cancel the scheduled change'
-                                           : 'Remove spot'
-                                       }
+                                        setPendingDeleteId(s.id);
+                                      }}
+                                      title="Remove spot"
                                     >
                                       <Trash2 className="h-3 w-3" />
                                     </Button>
