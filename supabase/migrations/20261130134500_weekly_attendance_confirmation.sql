@@ -110,3 +110,12 @@ select cron.schedule(
   );
   $$
 );
+
+-- Grants (30 Nov 2026 fix): tables created by raw SQL get no automatic
+-- grants — without these, the service-role edge functions get
+-- "permission denied" on the new tables (found by the test invocation).
+-- service_role reads/writes both tables; authenticated users only read
+-- their own confirmations through the RLS policy above.
+grant select, insert, update, delete on public.lesson_confirmations to service_role;
+grant select, insert, update, delete on public.weekly_confirmation_tokens to service_role;
+grant select on public.lesson_confirmations to authenticated;
