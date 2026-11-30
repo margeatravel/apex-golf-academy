@@ -1040,11 +1040,11 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                         setSheet({ mode: 'claimed', slot: s });
                                       }
                                     }}
-                                    className="rounded border border-white/5 bg-white/[0.03] opacity-65 hover:bg-white/10 transition-colors px-2 py-1.5 cursor-pointer"
+                                    className="rounded border border-white/5 bg-white/[0.03] hover:bg-white/10 transition-colors px-2 py-1.5 cursor-pointer"
                                     title="Click for actions"
                                   >
                                     <div className="flex items-center justify-between gap-2">
-                                      <div className="min-w-0 text-xs font-medium text-foreground truncate">
+                                      <div className="min-w-0 text-xs font-semibold text-foreground truncate">
                                         {name}
                                         <span className="text-muted-foreground font-normal"> · {fmtTime(s.start_time)}</span>
                                       </div>
