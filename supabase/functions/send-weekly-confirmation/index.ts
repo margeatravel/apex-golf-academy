@@ -19,6 +19,11 @@
 // /confirmar link works) but never marks email_sent_at and never logs
 // template "weekly_confirmation", so Sunday's real send still goes out
 // normally for that student. The test is logged as "weekly_confirmation_test".
+//
+// MANUAL SEND: POST { "week_start": "2026-11-30" } (must be a Monday) emails
+// that week instead of next week — e.g. sending the current week mid-week on
+// Santiago's request. Same auth (internal cron token or service role). Test
+// mode accepts week_start too.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { getStudentEmailSettings, shouldSend, bccList, t, formatLessonType, formatLessonDate } from "../_shared/student-email-settings.ts";
@@ -200,10 +205,29 @@ serve(async (req: Request): Promise<Response> => {
   }
   const testInfo = () => (isTest ? { test: true, student_id: testStudentId, sent_to: testEmail } : {});
 
-  // Next week, Monday -> Sunday (Cancun wall-clock dates).
-  const dow = new Date(`${today}T12:00:00-05:00`).getDay(); // 0=Sun..6=Sat
-  const daysUntilMonday = ((8 - dow) % 7) || 7;
-  const weekStart = addDays(today, daysUntilMonday);
+  // Week to cover, Monday -> Sunday (Cancun wall-clock dates).
+  // Default: next week (the Sunday 09:00 cron). Manual send: pass
+  // { "week_start": "YYYY-MM-DD" } (must be a Monday) to email a different
+  // week — e.g. the current week, sent mid-week on Santiago's request.
+  const manualWeekStart = typeof body?.week_start === "string" ? body.week_start.trim() : "";
+  let weekStart: string;
+  if (manualWeekStart) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(manualWeekStart)) {
+      return new Response(JSON.stringify({ success: false, error: "week_start must be YYYY-MM-DD" }), {
+        status: 400, headers: { "Content-Type": "application/json", ...corsHeaders },
+      });
+    }
+    if (new Date(`${manualWeekStart}T12:00:00-05:00`).getDay() !== 1) {
+      return new Response(JSON.stringify({ success: false, error: "week_start must be a Monday" }), {
+        status: 400, headers: { "Content-Type": "application/json", ...corsHeaders },
+      });
+    }
+    weekStart = manualWeekStart;
+  } else {
+    const dow = new Date(`${today}T12:00:00-05:00`).getDay(); // 0=Sun..6=Sat
+    const daysUntilMonday = ((8 - dow) % 7) || 7;
+    weekStart = addDays(today, daysUntilMonday);
+  }
   const weekEnd = addDays(weekStart, 6);
   const expiresAt = `${weekEnd}T23:59:59-05:00`;
 
