@@ -12,6 +12,13 @@
 // addresses are skipped — managed children without a real email) + their
 // parents (family_links + managed_by). The token belongs to the student, so
 // the page shows exactly that student's lessons.
+//
+// TEST MODE: POST { "test": true, "student_id": "<uuid>", "test_email": "..." }
+// sends ONE email to test_email only, for that student only, with subject
+// prefix "[PRUEBA] ". It creates/reuses the student's weekly token (so the
+// /confirmar link works) but never marks email_sent_at and never logs
+// template "weekly_confirmation", so Sunday's real send still goes out
+// normally for that student. The test is logged as "weekly_confirmation_test".
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.2";
 import { getStudentEmailSettings, shouldSend, bccList, t, formatLessonType, formatLessonDate } from "../_shared/student-email-settings.ts";
@@ -181,6 +188,18 @@ serve(async (req: Request): Promise<Response> => {
   const admin = createClient(supabaseUrl, serviceKey);
   const today = todayInCancun();
 
+  // Test mode (see header): one student, one email to test_email only.
+  const body = await req.json().catch(() => ({}));
+  const isTest = body?.test === true;
+  const testStudentId = isTest ? String(body?.student_id || "").trim() : "";
+  const testEmail = isTest ? String(body?.test_email || "").trim() : "";
+  if (isTest && (!testStudentId || !isRealEmail(testEmail))) {
+    return new Response(JSON.stringify({ success: false, test: true, error: "test mode requires a valid student_id and test_email" }), {
+      status: 400, headers: { "Content-Type": "application/json", ...corsHeaders },
+    });
+  }
+  const testInfo = () => (isTest ? { test: true, student_id: testStudentId, sent_to: testEmail } : {});
+
   // Next week, Monday -> Sunday (Cancun wall-clock dates).
   const dow = new Date(`${today}T12:00:00-05:00`).getDay(); // 0=Sun..6=Sat
   const daysUntilMonday = ((8 - dow) % 7) || 7;
@@ -188,9 +207,9 @@ serve(async (req: Request): Promise<Response> => {
   const weekEnd = addDays(weekStart, 6);
   const expiresAt = `${weekEnd}T23:59:59-05:00`;
 
-  // Gate via student email settings
+  // Gate via student email settings (test mode always sends).
   const settings = await getStudentEmailSettings(admin);
-  if (!shouldSend(settings, "weekly_confirmation")) {
+  if (!isTest && !shouldSend(settings, "weekly_confirmation")) {
     return new Response(JSON.stringify({ success: true, skipped: "disabled", week_start: weekStart, sent: 0 }), {
       status: 200, headers: { "Content-Type": "application/json", ...corsHeaders },
     });
@@ -231,7 +250,7 @@ serve(async (req: Request): Promise<Response> => {
 
     if (lessonsErr) throw lessonsErr;
     if (!lessons || lessons.length === 0) {
-      return new Response(JSON.stringify({ success: true, week_start: weekStart, week_end: weekEnd, sent: 0, skipped: 0, note: "no lessons next week" }), {
+      return new Response(JSON.stringify({ success: true, ...testInfo(), week_start: weekStart, week_end: weekEnd, sent: 0, skipped: 0, note: isTest ? "no lessons next week for this student" : "no lessons next week" }), {
         status: 200, headers: { "Content-Type": "application/json", ...corsHeaders },
       });
     }
@@ -262,6 +281,14 @@ serve(async (req: Request): Promise<Response> => {
     }
     for (const arr of lessonsByStudent.values()) {
       arr.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+    }
+
+    // Test mode: the student must have lessons next week, or there is
+    // nothing to preview.
+    if (isTest && !(lessonsByStudent.get(testStudentId) || []).length) {
+      return new Response(JSON.stringify({ success: true, ...testInfo(), week_start: weekStart, week_end: weekEnd, sent: 0, skipped: 0, note: "no lessons next week for this student" }), {
+        status: 200, headers: { "Content-Type": "application/json", ...corsHeaders },
+      });
     }
 
     // Package progress per package: used + chronological position of each
@@ -346,34 +373,40 @@ serve(async (req: Request): Promise<Response> => {
       }
     }
 
-    for (const studentId of studentIds) {
+    // Test mode processes only the one student; the real run processes all.
+    for (const studentId of isTest ? [testStudentId] : studentIds) {
       try {
         const studentLessons = lessonsByStudent.get(studentId) || [];
         if (studentLessons.length === 0) { skipped++; continue; }
 
-        // Idempotency: one email per student per week.
+        // Idempotency: one email per student per week. Test mode never
+        // skips on email_sent_at (it never sets it either) so the real
+        // Sunday send still goes out for this student.
         const { data: existingToken } = await admin
           .from("weekly_confirmation_tokens")
           .select("id, token, email_sent_at")
           .eq("student_id", studentId)
           .eq("week_start", weekStart)
           .maybeSingle();
-        if (existingToken?.email_sent_at) { skipped++; continue; }
+        if (!isTest && existingToken?.email_sent_at) { skipped++; continue; }
 
         const profile = profileById.get(studentId);
         const displayName = (profile?.full_name || "").split(" ")[0] || "there";
 
-        // Recipients: the student (if they have a real email) + parents.
-        const recipients: string[] = [];
-        if (isRealEmail(profile?.email)) recipients.push(profile.email);
-        for (const pid of parentIdsByStudent.get(studentId) || []) {
-          const e = parentEmailById.get(pid);
-          if (e && !recipients.includes(e)) recipients.push(e);
-        }
-        const managedBy = profile?.managed_by as string | undefined;
-        if (managedBy) {
-          const e = parentEmailById.get(managedBy);
-          if (e && !recipients.includes(e)) recipients.push(e);
+        // Recipients: test mode = test_email ONLY (no student, no parents,
+        // no BCC). Otherwise the student (if they have a real email) + parents.
+        const recipients: string[] = isTest ? [testEmail] : [];
+        if (!isTest) {
+          if (isRealEmail(profile?.email)) recipients.push(profile.email);
+          for (const pid of parentIdsByStudent.get(studentId) || []) {
+            const e = parentEmailById.get(pid);
+            if (e && !recipients.includes(e)) recipients.push(e);
+          }
+          const managedBy = profile?.managed_by as string | undefined;
+          if (managedBy) {
+            const e = parentEmailById.get(managedBy);
+            if (e && !recipients.includes(e)) recipients.push(e);
+          }
         }
         if (recipients.length === 0) { skipped++; continue; }
 
@@ -425,6 +458,9 @@ serve(async (req: Request): Promise<Response> => {
           closingHtml: t(lang, "weekly_confirm_close"),
         });
 
+        const subject = isTest
+          ? `[PRUEBA] ${t(lang, "subj_weekly_confirm")}`
+          : t(lang, "subj_weekly_confirm");
         const resp = await fetch(RESEND_API_URL, {
           method: "POST",
           headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
@@ -432,30 +468,38 @@ serve(async (req: Request): Promise<Response> => {
             from: FROM,
             reply_to: REPLY_TO,
             to: recipients,
-            bcc: bccList(settings, "weekly_confirmation"),
-            subject: t(lang, "subj_weekly_confirm"),
+            // Test mode: no BCC (undefined is dropped by JSON.stringify).
+            bcc: isTest ? undefined : bccList(settings, "weekly_confirmation"),
+            subject,
             html,
           }),
         });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data?.message || "Resend send failed");
 
-        await admin
-          .from("weekly_confirmation_tokens")
-          .update({ email_sent_at: new Date().toISOString() })
-          .eq("id", tokenId);
+        // Test mode: never mark email_sent_at — Sunday's real send must
+        // still go out for this student.
+        if (!isTest) {
+          await admin
+            .from("weekly_confirmation_tokens")
+            .update({ email_sent_at: new Date().toISOString() })
+            .eq("id", tokenId);
+        }
 
         try {
           await admin.from("email_send_log").insert({
             message_id: data?.id || crypto.randomUUID(),
-            template_name: "weekly_confirmation",
+            // Test mode logs under a different template so it can never
+            // interfere with the real send's idempotency.
+            template_name: isTest ? "weekly_confirmation_test" : "weekly_confirmation",
             recipient_email: recipients.join(","),
             status: "sent",
             metadata: {
-              subject: t(lang, "subj_weekly_confirm"),
+              subject,
               student_id: studentId,
               week_start: weekStart,
               lesson_ids: studentLessons.map((l: any) => l.id),
+              ...(isTest ? { test: true } : {}),
             },
           });
         } catch (_) { /* non-blocking */ }
@@ -466,7 +510,7 @@ serve(async (req: Request): Promise<Response> => {
       }
     }
 
-    return new Response(JSON.stringify({ success: true, week_start: weekStart, week_end: weekEnd, sent, skipped, errors }), {
+    return new Response(JSON.stringify({ success: true, ...testInfo(), week_start: weekStart, week_end: weekEnd, sent, skipped, errors }), {
       status: 200, headers: { "Content-Type": "application/json", ...corsHeaders },
     });
   } catch (err: any) {
