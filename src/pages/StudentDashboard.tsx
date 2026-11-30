@@ -427,9 +427,21 @@ export default function StudentDashboard() {
     enabled: !!profile?.id,
   });
 
-  // Own slots + slots served by a SHARED package this student belongs to.
+  // Own slots + slots served by a SHARED package this student belongs to
+  // + active slots of their family members (once the RPC family migration
+  // is applied). The panel shows all of them; the card below names the owner
+  // of the first non-own slot it displays.
   const recurringSlots = useVisibleRecurringSlots(profile?.id);
   const hasOwnRecurringSlot = recurringSlots.some((s: any) => s.is_own);
+  const priorityOtherLabel = useMemo(() => {
+    const other = recurringSlots.slice(0, 2).find((s: any) => !s.is_own);
+    if (!other) return null;
+    const name = (other as any).student_name as string | undefined;
+    if (!name) return t('ui.studentLessons.sharedPackageTag');
+    return (other as any).source === 'family'
+      ? t('rcFamilySlot').replace('{name}', name)
+      : t('rcSharedSlot').replace('{name}', name);
+  }, [recurringSlots]);
 
   const { data: bestRound } = useQuery({
     queryKey: ['best-round', profile?.id],
@@ -1171,8 +1183,8 @@ export default function StudentDashboard() {
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: '#7CC598' }} />
                 {t('dashboard.confirmed')}
               </span>
-              {recurringSlots.slice(0, 2).some((s: any) => !s.is_own) && (
-                <span className="mt-1.5 text-[10px] text-ivory/55 truncate">{t('ui.studentLessons.sharedPackageTag')}</span>
+              {priorityOtherLabel && (
+                <span className="mt-1.5 text-[10px] text-ivory/55 truncate">{priorityOtherLabel}</span>
               )}
             </button>
           ) : isPaid ? (
@@ -1482,7 +1494,7 @@ export default function StudentDashboard() {
         onOpenChange={setMyScheduleOpen}
         profile={profile}
         effectivePlan={effectivePlan}
-        recurringSlots={recurringSlots.filter((s: any) => s.is_own)}
+        recurringSlots={recurringSlots}
         upcomingLessons={upcomingLessons}
       />
 

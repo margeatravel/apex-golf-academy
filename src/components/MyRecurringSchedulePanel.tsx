@@ -11,6 +11,7 @@ import { useStudentPreview } from '@/contexts/StudentPreviewContext';
 import { isDemoModeActive } from '@/contexts/DemoModeContext';
 import { toast } from 'sonner';
 import { fmtSlotTime } from '@/components/FixedScheduleCalendar';
+import { CadenceBadge } from '@/components/recurring/CadenceBadge';
 import { translateLessonType } from '@/lib/lessonTypeLabel';
 import {
   distinctScheduleCount,
@@ -37,6 +38,14 @@ interface OwnSchedule {
   durationMinutes: number;
   lessonType?: string | null;
   hasPendingMove: boolean;
+}
+
+/** A recurring slot that belongs to someone else: a family member, or a
+ *  member of a shared package. Rendered read-only, with an owner label. */
+interface FamilySchedule extends OwnSchedule {
+  ownerName: string;
+  source: 'shared' | 'family';
+  intervalWeeks?: number | null;
 }
 
 interface AvailableSlot {
@@ -156,15 +165,53 @@ export function MyRecurringSchedulePanel({
       hasPendingMove: false,
     }));
     // A claimed fixed spot and its coach-assigned recurring slot at the same
-    // weekday+time are the same schedule — show it once.
+    // weekday+time are the same schedule — show it once. The key includes the
+    // owner so a family slot at the same time is never swallowed by mistake.
     const seen = new Set<string>();
     return [...fromRecurring, ...fromFixed].filter((s) => {
-      const key = `${s.weekday}|${s.startTime}`;
+      const key = `own|${s.weekday}|${s.startTime}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
   }, [recurringSlots, claimedFixed]);
+
+  // Family / shared-package slots: every non-own recurring slot the RPC
+  // returns. Read-only — no change request, no upcoming lessons (v1 shows the
+  // pattern only: day, time, duration, type, cadence) with an owner label.
+  // Fixed spots claimed by a family member need no separate query: the coach
+  // assigns a recurring slot alongside them, so they arrive here too.
+  const familySchedules: FamilySchedule[] = useMemo(() => {
+    const fromRecurring: FamilySchedule[] = (recurringSlots ?? [])
+      .filter((s: any) => s && !s.is_own && s?.is_active !== false)
+      .map((s: any) => ({
+        id: s.id,
+        kind: 'recurring' as const,
+        weekday: Number(s.weekday),
+        startTime: String(s.start_time).slice(0, 5),
+        durationMinutes: Number(s.duration_minutes ?? 60),
+        lessonType: s.lesson_type ?? null,
+        hasPendingMove: false,
+        ownerName: String(s.student_name ?? ''),
+        source: s.source === 'family' ? ('family' as const) : ('shared' as const),
+        intervalWeeks: s.interval_weeks != null ? Number(s.interval_weeks) : null,
+      }));
+    // Dedupe by weekday+time+owner: two relatives at the same time both show.
+    const seen = new Set<string>();
+    return fromRecurring.filter((s) => {
+      const key = `${s.ownerName || s.id}|${s.weekday}|${s.startTime}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [recurringSlots]);
+
+  const ownerLabel = (slot: FamilySchedule) => {
+    if (!slot.ownerName) return t('ui.studentLessons.sharedPackageTag');
+    return slot.source === 'family'
+      ? t('rcFamilySlot').replace('{name}', slot.ownerName)
+      : t('rcSharedSlot').replace('{name}', slot.ownerName);
+  };
 
   const scheduleCount = distinctScheduleCount(
     ownSchedules.map((s) => ({ weekday: s.weekday, startTime: s.startTime })),
@@ -568,6 +615,49 @@ export function MyRecurringSchedulePanel({
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {familySchedules.length > 0 && (
+                <div className="mt-6">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-ivory/45">
+                    {t('rcFamilyTitle')}
+                  </p>
+                  <div className="space-y-3">
+                    {familySchedules.map((slot) => (
+                      <div
+                        key={`family-${slot.id}`}
+                        className="rounded-2xl px-4 py-4"
+                        style={{
+                          background: 'rgba(255,255,255,0.03)',
+                          border: '1px solid rgba(255,255,255,0.08)',
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-ivory font-semibold">
+                              {dayLabel(slot.weekday)} · {fmtSlotTime(`${slot.startTime}:00`)}
+                            </p>
+                            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ivory/55">
+                              <Clock className="h-3.5 w-3.5" />
+                              {slot.durationMinutes} {t('rcMinutes')}
+                              {slot.lessonType
+                                ? ` · ${translateLessonType(slot.lessonType, language === 'es' ? 'es' : 'en')}`
+                                : ''}
+                            </p>
+                            {slot.intervalWeeks != null && slot.intervalWeeks > 1 && (
+                              <div className="mt-2">
+                                <CadenceBadge weeks={slot.intervalWeeks} />
+                              </div>
+                            )}
+                          </div>
+                          <Badge className="shrink-0 bg-sky-500/15 text-sky-300 border border-sky-400/30">
+                            {ownerLabel(slot)}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

@@ -510,6 +510,10 @@ export const misc = {
     rcAlreadyRequested: 'You already have a pending request for this time.',
     rcDemoBlockedTitle: 'Demo mode',
     rcDemoBlockedDesc: 'Requests are disabled in demo mode.',
+    // Owner labels for schedules that are not the student's own
+    rcFamilySlot: 'From {name}',
+    rcSharedSlot: 'Shared · From {name}',
+    rcFamilyTitle: 'Family schedules',
     // Coach review queue
     rcReviewTitle: 'Schedule change requests',
     rcReviewDesc: 'Students asking to move their recurring schedule. Approving claims the new time and frees the old one (or schedules the move for next week). Priority: Apex, Pro, then Scratch.',
@@ -1046,6 +1050,10 @@ export const misc = {
     rcAlreadyRequested: 'Ya tienes una solicitud pendiente para ese horario.',
     rcDemoBlockedTitle: 'Modo demo',
     rcDemoBlockedDesc: 'Las solicitudes están desactivadas en modo demo.',
+    // Etiquetas de dueño para horarios que no son del alumno
+    rcFamilySlot: 'De {name}',
+    rcSharedSlot: 'Compartido · De {name}',
+    rcFamilyTitle: 'Horarios de tu familia',
     // Cola de revisión del coach
     rcReviewTitle: 'Solicitudes de cambio de horario',
     rcReviewDesc: 'Alumnos que piden mover su horario recurrente. Al aprobar se aparta el horario nuevo y se libera el anterior (o se programa el cambio para la próxima semana). Prioridad: Apex, Pro y luego Scratch.',

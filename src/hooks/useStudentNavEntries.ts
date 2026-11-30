@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  Home, Calendar, Video, Star, TrendingUp, Sparkles, User, CalendarPlus,
+  Home, Calendar, Video, Star, TrendingUp, Sparkles, User, CalendarPlus, Users,
 } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 
@@ -8,7 +8,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
  * Single source of truth for the STUDENT side-menu navigation.
  * Both the desktop sidebar (StudentBottomNav) and the mobile drawer
  * (MobileMenu) render from this exact flat list, in this exact order:
- * Inicio, Mis clases, Videos, Pro Zone, Reporte de avances, Margea AI, Mi perfil.
+ * Inicio, Mis clases, Videos, Pro Zone, Reporte de avances, Margea AI, Mi perfil, Familia, Conectar calendario.
  *
  * Actions (Book, Add a Round) and account extras (Mi plan, Contactar Coach,
  * Ajustes) live on the surfaces that own them: the bottom bar / "+" window,
@@ -44,6 +44,9 @@ export function useStudentNavEntries() {
     { label: t('misc.navMyReports'), Icon: TrendingUp, onClick: () => navigate('/pro-zone/stats?view=reports'), active: isActive('/pro-zone/stats'), color: GOLD },
     { label: t('misc.navApexAI'), Icon: Sparkles, onClick: () => navigate('/ai-coach'), active: isActive('/ai-coach'), color: GOLD },
     { label: t('misc.navProfile'), Icon: User, onClick: () => navigate('/profile'), active: isActive('/profile') },
+    // Family page governs itself (teaser/upsell when no paid plan) via
+    // useFamilyAccess(), so the entry shows for every student, like Pro Zone.
+    { label: t('misc.navFamily'), Icon: Users, onClick: () => navigate('/family'), active: isActive('/family') || location.pathname.startsWith('/family/') },
     { label: language === 'en' ? 'Connect calendar' : 'Conectar calendario', Icon: CalendarPlus, onClick: () => navigate('/calendar-connect'), active: isActive('/calendar-connect') },
   ];
 
