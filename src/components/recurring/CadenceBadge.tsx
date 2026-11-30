@@ -1,15 +1,15 @@
 import { useLanguage } from '@/contexts/LanguageContext';
 
-/** Gold chip "Cada N sem" / "Every N wks"; nothing when weekly. Same style as StartsOnBadge. */
+/** Gold chip "Cada N semanas" / "Every N weeks"; nothing when weekly. Same size/style as the absence chip on the recurring schedule card. */
 export function CadenceBadge({ weeks, className = '' }: { weeks?: number | null; className?: string }) {
   const { language } = useLanguage();
   const n = Number(weeks ?? 1);
   if (!n || n <= 1) return null;
-  const label = language === 'en' ? `Every ${n} wks` : `Cada ${n} sem`;
+  const label = language === 'en' ? `Every ${n} weeks` : `Cada ${n} semanas`;
   return (
     <span
-      className={`inline-flex items-center rounded px-1 py-[1px] font-semibold normal-case tracking-normal shrink-0 ${className}`}
-      style={{ background: 'rgba(240,192,64,0.18)', color: '#F0C040', fontSize: 9 }}
+      className={`inline-flex items-center rounded-md px-2 py-[3px] font-semibold shrink-0 ${className}`}
+      style={{ background: 'rgba(240,192,64,0.15)', color: '#F0C040', border: '1px solid rgba(240,192,64,0.4)', fontSize: 11 }}
       title={label}
     >
       {label}

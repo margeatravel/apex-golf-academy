@@ -76,6 +76,22 @@ function fmtTime(t: string) {
   return `${h12}:${mm}${ampm}`;
 }
 
+// Short Spanish month labels for the absence chip: "15 dic", "22 dic".
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+function fmtSkippedDate(iso: string) {
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.getDate()} ${MESES_CORTOS[d.getMonth()]}`;
+}
+
+/** "No viene: 15, 22 dic" — at most 3 dates, then "+N" so the card never congests. */
+function skippedLabel(dates: string[]) {
+  const shown = dates.slice(0, 3).map(fmtSkippedDate);
+  const extra = dates.length - shown.length;
+  return `No viene: ${shown.join(', ')}${extra > 0 ? ` +${extra}` : ''}`;
+}
+
 interface Props {
   /** 'compact' = grouped list. 'minimal' = list with reassign dropdown. 'buttons' = only action buttons, no list. */
   variant?: 'full' | 'compact' | 'minimal' | 'buttons';
@@ -105,6 +121,8 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
   const [autoLinking, setAutoLinking] = useState(false);
   const [bulkLinkOpen, setBulkLinkOpen] = useState(false);
   const [skipSlot, setSkipSlot] = useState<any | null>(null);
+  // Date pre-selected when the absence chip opens SkipWeekModal (first upcoming skipped week).
+  const [skipDefaultDate, setSkipDefaultDate] = useState<string | null>(null);
   const [warningDismissed, setWarningDismissed] = useState(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('recurring-unlinked-warning-dismissed') === '1';
@@ -232,6 +250,35 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
       const { data, error } = await query;
       if (error) throw error;
       return data ?? [];
+    },
+  });
+
+  // ── Upcoming skipped weeks per recurring slot ─────────────────────
+  // Powers the gold "No viene: 15, 22 dic" chip on the weekly card.
+  // Only future skipped lessons (lesson_date >= today in Cancún).
+  const slotIds = useMemo(
+    () => (slots as any[]).map((s) => s.id).filter(Boolean) as string[],
+    [slots],
+  );
+
+  const { data: skippedBySlot = {} } = useQuery({
+    queryKey: ['admin-skipped-weeks-by-slot', slotIds.slice().sort().join(',')],
+    enabled: slotIds.length > 0 && !isDemoModeActive(),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('lessons')
+        .select('recurring_slot_id, lesson_date')
+        .in('recurring_slot_id', slotIds)
+        .eq('skipped', true)
+        .gte('lesson_date', getCancunToday())
+        .order('lesson_date', { ascending: true });
+      if (error) throw error;
+      const map: Record<string, string[]> = {};
+      (data ?? []).forEach((r: any) => {
+        if (!r.recurring_slot_id) return;
+        (map[r.recurring_slot_id] ??= []).push(r.lesson_date);
+      });
+      return map;
     },
   });
 
@@ -826,7 +873,10 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                         size="sm"
                         variant="outline"
                         className="h-7 px-2 text-xs border-[#F0C040]/40 text-[#F0C040] hover:bg-[#F0C040]/10"
-                        onClick={() => setSkipSlot(s)}
+                        onClick={() => {
+                          setSkipDefaultDate(null);
+                          setSkipSlot(s);
+                        }}
                         title="Skip a specific week"
                       >
                         <CalendarOff className="h-3 w-3 mr-1" /> Skip Week
@@ -1026,7 +1076,6 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                       <StartsOnBadge slot={s} />
                                       {s.__segment !== 'pending' && <PausedChip slot={s} />}
                                       {s.__segment !== 'pending' && <EndsOnChip slot={s} />}
-                                      <CadenceBadge weeks={s.interval_weeks} />
                                      {isShared && (
                                        <Popover>
                                          <PopoverTrigger asChild>
@@ -1055,6 +1104,46 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                        </Popover>
                                      )}
                                    </div>
+                                  {(() => {
+                                    // Gold chips row: upcoming skipped weeks + legible cadence.
+                                    // Only renders when there is something to show, so weekly
+                                    // slots with no absences keep the card exactly as before.
+                                    const upcomingSkipped: string[] = (skippedBySlot as Record<string, string[]>)[s.id] ?? [];
+                                    const cadence = Number(s.interval_weeks ?? 1);
+                                    if (upcomingSkipped.length === 0 && cadence <= 1) return null;
+                                    const openSkipModal = () => {
+                                      setSkipDefaultDate(upcomingSkipped[0] ?? null);
+                                      setSkipSlot(s);
+                                    };
+                                    return (
+                                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                                        {upcomingSkipped.length > 0 && (
+                                          <span
+                                            role="button"
+                                            tabIndex={0}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              openSkipModal();
+                                            }}
+                                            onKeyDown={(e) => {
+                                              if (e.key === 'Enter' || e.key === ' ') {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                openSkipModal();
+                                              }
+                                            }}
+                                            className="inline-flex items-center gap-1 rounded-md px-2 py-[3px] font-semibold cursor-pointer"
+                                            style={{ background: 'rgba(240,192,64,0.15)', color: '#F0C040', border: '1px solid rgba(240,192,64,0.4)', fontSize: 11 }}
+                                            title="Ver semanas skipped y restaurar"
+                                          >
+                                            <CalendarOff className="h-3 w-3" />
+                                            {skippedLabel(upcomingSkipped)}
+                                          </span>
+                                        )}
+                                        <CadenceBadge weeks={s.interval_weeks} />
+                                      </div>
+                                    );
+                                  })()}
                                   <div className="absolute top-0.5 right-0.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                                      <Button
                                       size="icon"
@@ -1076,6 +1165,7 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                       onClick={(e) => {
                                         e.preventDefault();
                                         e.stopPropagation();
+                                        setSkipDefaultDate(null);
                                         setSkipSlot(s);
                                       }}
                                       title="Skip a specific week"
@@ -1281,12 +1371,19 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
       />
       <SkipWeekModal
         open={!!skipSlot}
-        onOpenChange={(o) => !o && setSkipSlot(null)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setSkipSlot(null);
+            setSkipDefaultDate(null);
+          }
+        }}
         slot={skipSlot}
         studentProfile={skipSlot?.profile ?? null}
+        defaultDate={skipDefaultDate}
         onChanged={() => {
           queryClient.invalidateQueries({ queryKey: ['admin-all-lessons'] });
           queryClient.invalidateQueries({ queryKey: ['upcoming-lessons'] });
+          queryClient.invalidateQueries({ queryKey: ['admin-skipped-weeks-by-slot'] });
         }}
       />
 
