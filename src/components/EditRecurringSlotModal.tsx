@@ -41,6 +41,7 @@ import {
   pendingMoveLabel,
 } from '@/lib/pendingRecurringMove';
 import { StartsOnField, startsOnShortLabel } from '@/components/recurring/StartsOnField';
+import { EndsOnField } from '@/components/recurring/EndsOnField';
 import { PauseSlotControl } from '@/components/recurring/PauseSlotControl';
 import { ReassignConflictDialog, type ReassignChoice } from '@/components/recurring/ReassignConflictDialog';
 import { CadenceSelect } from '@/components/recurring/CadenceSelect';
@@ -57,6 +58,8 @@ interface Slot {
   no_package_intentional?: boolean;
   /** Future start date (YYYY-MM-DD): the slot only generates lessons from it. */
   starts_on?: string | null;
+  /** End date (YYYY-MM-DD): the slot generates nothing on or after it. Null = no end date. */
+  ends_on?: string | null;
   coach_id?: string | null;
   pending_weekday?: number | null;
   pending_start_time?: string | null;
@@ -120,6 +123,10 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
   // Draft of the slot's own start date, editable via the "Edit start date" row.
   const [startsOnDraft, setStartsOnDraft] = useState('');
   const [showStartsOnEditor, setShowStartsOnEditor] = useState(false);
+  // Draft of the slot's own end date, editable via the "Edit end date" row.
+  // '' = no end date (lessons run until the package lasts).
+  const [endsOnDraft, setEndsOnDraft] = useState('');
+  const [showEndsOnEditor, setShowEndsOnEditor] = useState(false);
   const [cancellingPending, setCancellingPending] = useState(false);
 
   // A slot with a scheduled move is edited one leg at a time.
@@ -157,6 +164,9 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       const slotStartsOn = slot.starts_on ? String(slot.starts_on).substring(0, 10) : null;
       setStartsOnDraft(slotStartsOn && slotStartsOn > getCancunToday() ? slotStartsOn : '');
       setShowStartsOnEditor(false);
+      const slotEndsOn = slot.ends_on ? String(slot.ends_on).substring(0, 10) : null;
+      setEndsOnDraft(slotEndsOn ?? '');
+      setShowEndsOnEditor(false);
     }
   }, [open, slot]);
 
@@ -253,6 +263,13 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         (noPackageOverride ? null : packageId || null) !== (slotAny.package_id ?? null) ||
         intervalWeeks !== Number(slotAny.interval_weeks ?? 1)));
 
+  // Earliest end date: the start date in effect (edited start, else the
+  // slot's future start, else today).
+  const slotStartsOnForMin = slot?.starts_on ? String(slot.starts_on).substring(0, 10) : null;
+  const endsOnMin =
+    startsOnDraft ||
+    (slotStartsOnForMin && slotStartsOnForMin > getCancunToday() ? slotStartsOnForMin : getCancunToday());
+
   const handleSave = async (reassign?: { conflict: RecurringConflictSlot; choice: ReassignChoice }) => {
     if (!slot) return;
     if (!studentId) {
@@ -288,6 +305,20 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         : applyMode !== 'now' && !!effectiveDate && effectiveDate > getCancunToday());
     // The date actually written/used on the startsOnOnly route.
     const activeStartsOn = startsOnDraftChanged ? startsOnDraft : effectiveDate;
+    // Same idea for the end date: only the "Ends on" date changed → it
+    // becomes the slot's end date (ends_on). '' clears it (no end date).
+    // ends_on is only ever written when it actually changed, so callers
+    // that pass a slot without ends_on (e.g. "Move existing slot") never
+    // wipe an existing end date by saving untouched.
+    const slotEndsOn = slot.ends_on ? String(slot.ends_on).substring(0, 10) : null;
+    const endsOnChanged = (slotEndsOn ?? '') !== (endsOnDraft || '');
+    const endsOnOnly =
+      !segmentEdit &&
+      !scheduleChanged &&
+      studentId === slot.student_id &&
+      endsOnChanged &&
+      !startsOnDraftChanged;
+    const useDatesPatch = startsOnOnly || endsOnOnly;
     if (scheduled) {
       if (!effectiveDate) {
         toast({ title: 'Pick a start date', variant: 'destructive' });
@@ -297,6 +328,21 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         toast({
           title: 'Date must be in the future',
           description: 'Use “Apply now” to change the schedule starting today.',
+          variant: 'destructive',
+        });
+        return;
+      }
+    }
+    if (endsOnChanged && endsOnDraft) {
+      // End date must not be before the start date in effect after this save.
+      const effectiveStart = startsOnDraftChanged
+        ? startsOnDraft
+        : slotStartsOn && slotStartsOn > getCancunToday()
+          ? slotStartsOn
+          : getCancunToday();
+      if (endsOnDraft < effectiveStart) {
+        toast({
+          title: 'End date must be on or after the start date',
           variant: 'destructive',
         });
         return;
@@ -408,6 +454,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         package_id: noPackageOverride ? null : packageId,
         no_package_intentional: noPackageOverride ? noPackageIntentional : false,
         updated_at: new Date().toISOString(),
+        ...(endsOnChanged ? { ends_on: endsOnDraft || null } : {}),
       };
       const patch = isCurrentSegment
         ? {
@@ -422,6 +469,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             // the effective date; the new values live on the pending leg.
             student_id: studentId,
             updated_at: basePatch.updated_at,
+            ...(endsOnChanged ? { ends_on: endsOnDraft || null } : {}),
             pending_weekday: newWeekday,
             pending_start_time: newTime,
             pending_effective_date: effectiveDate,
@@ -454,8 +502,12 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       const { error } = await supabase
         .from('recurring_lesson_slots')
         .update(
-          startsOnOnly
-            ? { starts_on: activeStartsOn, updated_at: new Date().toISOString() }
+          useDatesPatch
+            ? {
+                ...(startsOnOnly ? { starts_on: activeStartsOn } : {}),
+                ...(endsOnChanged ? { ends_on: endsOnDraft || null } : {}),
+                updated_at: new Date().toISOString(),
+              }
             : patch,
         )
         .eq('id', slot.id);
@@ -535,7 +587,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         }
       }
 
-      if (updateFuture || scheduled || startsOnOnly) {
+      if (updateFuture || scheduled || startsOnOnly || endsOnOnly) {
         // Wipe future auto-generated, still-scheduled lessons from this slot, then regenerate.
         // Completed / no_show / cancelled lessons are never touched.
         const todayStr = getCancunToday();
@@ -884,6 +936,48 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             )}
           {showStartsOnEditor && !segmentEdit && (
             <StartsOnField value={startsOnDraft} onChange={setStartsOnDraft} labelClassName="text-xs" />
+          )}
+
+          {/* Existing future end date: show it and let the coach edit just that date. */}
+          {!segmentEdit &&
+            slot &&
+            slot.ends_on &&
+            String(slot.ends_on).substring(0, 10) > getCancunToday() &&
+            !showEndsOnEditor && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-[#F0C040]/30 bg-[#F0C040]/5 px-3 py-2">
+                <p className="text-[11px] text-[#F0C040] leading-snug">
+                  End date: {startsOnShortLabel(String(slot.ends_on).substring(0, 10))}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px] flex-shrink-0"
+                  onClick={() => setShowEndsOnEditor(true)}
+                >
+                  Edit end date
+                </Button>
+              </div>
+            )}
+          {!segmentEdit &&
+            slot &&
+            (!slot.ends_on || String(slot.ends_on).substring(0, 10) <= getCancunToday()) &&
+            !showEndsOnEditor && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-ivory/15 bg-white/5 px-3 py-2">
+                <p className="text-[11px] text-ivory/70 leading-snug">
+                  No end date — lessons run until the package lasts.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px] flex-shrink-0"
+                  onClick={() => setShowEndsOnEditor(true)}
+                >
+                  Add end date
+                </Button>
+              </div>
+            )}
+          {showEndsOnEditor && !segmentEdit && (
+            <EndsOnField value={endsOnDraft} onChange={setEndsOnDraft} min={endsOnMin} labelClassName="text-xs" />
           )}
 
           {!segmentEdit && (

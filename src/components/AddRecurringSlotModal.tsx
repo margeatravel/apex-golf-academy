@@ -12,6 +12,7 @@ import { fetchLinkablePackages, isLinkable, linkablePackageLabel, type LinkableP
 import { SearchableStudentSelect } from '@/components/SearchableStudentSelect';
 import { HourPicker } from '@/components/HourPicker';
 import { StartsOnField, startsOnShortLabel } from '@/components/recurring/StartsOnField';
+import { EndsOnField } from '@/components/recurring/EndsOnField';
 import { getCancunToday } from '@/lib/cancunDate';
 import { fetchPackageMemberOptions, firstNameOf, type PackageMemberOption } from '@/lib/sharedPackageMembers';
 import { findRecurringSpotConflicts, formatShortDate, addDaysISO, type FutureSpotConflict } from '@/lib/pendingRecurringMove';
@@ -61,6 +62,10 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
   // Same "Starting from" behaviour as the open-spot flow: today = as before,
   // a future date means lessons only start from that date.
   const [startsOn, setStartsOn] = useState(getCancunToday());
+  // Optional "Ends on": '' = no end date (lessons run until the package
+  // lasts). A picked date is an additional cap — nothing is generated on or
+  // after it — so whichever comes first wins.
+  const [endsOn, setEndsOn] = useState('');
   // Frecuencia (every 1–4 weeks). For n > 1 the phase is picked
   // automatically: the first week from the start date that does not collide,
   // so a spot can interleave with another student's every-N-weeks spot.
@@ -78,6 +83,7 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
       setPackageId('');
       setNoPackageOverride(false);
       setStartsOn(getCancunToday());
+      setEndsOn('');
       setIntervalWeeks(1);
       setAttendeeIds(null);
       setAttendeeOptions([]);
@@ -167,6 +173,13 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
       });
       return;
     }
+    if (endsOn && endsOn < startsOn) {
+      toast({
+        title: 'End date must be on or after the start date',
+        variant: 'destructive',
+      });
+      return;
+    }
     const today = getCancunToday();
     const future = !!startsOn && startsOn > today;
     setSaving(true);
@@ -224,13 +237,38 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
             return;
           }
           phases.set(weekday, chosen);
-          endsOnMap.set(weekday, res.future[0]?.resumesOn ?? null);
-          if (res.future.length > 0) futureChecks.push({ weekday, future: res.future });
+          // User-picked end date caps the spot: a paused slot resuming on
+          // or after it never collides with this spot, so it needs no
+          // temporary end and no confirmation.
+          const relevantFuture = endsOn
+            ? res.future.filter((f) => f.resumesOn < endsOn)
+            : res.future;
+          endsOnMap.set(weekday, relevantFuture[0]?.resumesOn ?? null);
+          if (relevantFuture.length > 0) futureChecks.push({ weekday, future: relevantFuture });
         }
         if (futureChecks.length > 0) {
           setPendingEndsOn(endsOnMap);
           setPendingPhases(phases);
           setConfirmFuture(futureChecks);
+          setSaving(false);
+          return;
+        }
+      }
+
+      // A stage that ends before its first lesson would generate nothing.
+      if (endsOn) {
+        const deadWeekday = selectedDays.find((weekday) => {
+          const first = phases.get(weekday)?.firstDate;
+          const autoEnd = endsOnMap.get(weekday) ?? null;
+          const finalEnd = autoEnd ? (endsOn < autoEnd ? endsOn : autoEnd) : endsOn;
+          return !!first && first >= finalEnd;
+        });
+        if (deadWeekday !== undefined) {
+          toast({
+            title: 'End date is before the first lesson',
+            description: 'Pick a later end date — no lessons would fall inside this stage.',
+            variant: 'destructive',
+          });
           setSaving(false);
           return;
         }
@@ -247,6 +285,14 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
         // Interleaved phase starts after the chosen start date: record it as
         // starts_on so the spot shows "Empieza el …" from the right week.
         const shifted = !!ph && ph.firstDate > firstWeekdayOnOrAfter(future ? startsOn : today, weekday);
+        // Effective end: the user-picked date wins; the automatic temporary
+        // end (paused slot resuming) only applies when "Ends on" is empty.
+        // When both exist, the earlier one wins so the two never collide
+        // (the resume date is always < the picked date here — later resumes
+        // were filtered out above).
+        const autoEnd = endsOnMap.get(weekday) ?? null;
+        const finalEndsOn =
+          endsOn && autoEnd ? (endsOn < autoEnd ? endsOn : autoEnd) : endsOn || autoEnd;
         return {
         student_id: effectiveStudentId,
         weekday,
@@ -258,7 +304,7 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
         is_active: true,
         coach_id: user.id,
         starts_on: shifted ? ph!.firstDate : future ? startsOn : null,
-        ends_on: endsOnMap.get(weekday) ?? null,
+        ends_on: finalEndsOn,
         interval_weeks: intervalWeeks,
         interval_anchor: ph?.anchor ?? null,
         };
@@ -519,7 +565,10 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
             </p>
           )}
 
-          <StartsOnField value={startsOn} onChange={setStartsOn} labelClassName="text-xs" />
+          <div className="grid grid-cols-2 gap-3">
+            <StartsOnField value={startsOn} onChange={setStartsOn} labelClassName="text-xs" />
+            <EndsOnField value={endsOn} onChange={setEndsOn} min={startsOn} labelClassName="text-xs" />
+          </div>
 
           <label className="flex items-center gap-2 text-xs text-ivory/70 cursor-pointer">
             <Checkbox
