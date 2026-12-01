@@ -387,7 +387,7 @@ function CoachManagementSectionInner() {
 
       {/* Remove coach dialog */}
       <AlertDialog open={!!removeTarget} onOpenChange={() => setRemoveTarget(null)}>
-        <AlertDialogContent className="bg-[#1a2e23] border-white/10">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">Eliminar coach</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">

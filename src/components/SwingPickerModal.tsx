@@ -162,7 +162,7 @@ export function SwingPickerModal({ open, source, onClose, onPick }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { setSearch(''); onClose(); } }}>
-      <DialogContent className="bg-zinc-950 border-white/10 max-w-2xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="text-ivory flex items-center gap-2">
             {source === 'tour_pros' ? (

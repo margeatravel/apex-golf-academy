@@ -440,7 +440,7 @@ export default function AdminInviteCodes() {
       </div>
 
       <Dialog open={generateOpen} onOpenChange={setGenerateOpen}>
-        <DialogContent className="glass-card border-white/10">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle className="text-ivory">Generate invite code</DialogTitle>
             <DialogDescription className="text-ivory/60">
@@ -554,7 +554,7 @@ export default function AdminInviteCodes() {
       </Dialog>
 
       <AlertDialog open={!!revokeTarget} onOpenChange={(o) => !o && setRevokeTarget(null)}>
-        <AlertDialogContent className="glass-card border-white/10">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">Revoke this code?</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">

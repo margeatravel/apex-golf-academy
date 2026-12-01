@@ -1478,7 +1478,7 @@ function RewardsManager() {
       <RewardEditModal open={open} onOpenChange={setOpen} reward={editing} onSaved={refresh} />
 
       <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
-        <AlertDialogContent className="bg-[#1a2b1a] border-white/10 text-ivory">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete reward?</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">

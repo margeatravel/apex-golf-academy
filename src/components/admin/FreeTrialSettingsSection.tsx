@@ -414,7 +414,7 @@ export function FreeTrialSettingsSection() {
 
       {/* ── Confirmation dialog ── */}
       <AlertDialog open={!!confirmBulk} onOpenChange={() => setConfirmBulk(null)}>
-        <AlertDialogContent className="bg-[#1a2e23] border-white/10">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">Confirm bulk extension</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">

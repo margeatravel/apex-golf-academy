@@ -1047,7 +1047,7 @@ export default function PlanSelectionPage() {
 
       {/* Value Breakdown Modal */}
       <Dialog open={!!showValueBreakdown} onOpenChange={() => setShowValueBreakdown(null)}>
-        <DialogContent className="sm:max-w-sm bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8]">
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle className="text-[#F5F0E8] flex items-center gap-2">
               <Crown className="h-4 w-4" style={{ color: '#D9AA42' }} />

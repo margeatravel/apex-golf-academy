@@ -762,7 +762,7 @@ export default function StudentLessons() {
 
         {canCancel && (
           <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
-            <AlertDialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-ivory">
+            <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle className="text-ivory">
                   {isSharedPackageLesson
@@ -794,7 +794,7 @@ export default function StudentLessons() {
 
         {canCancel && (
           <AlertDialog open={rescheduleConfirmOpen} onOpenChange={setRescheduleConfirmOpen}>
-            <AlertDialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-ivory">
+            <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle className="text-ivory">
                   {t('ui.studentLessons.changeLessonTitle')}
@@ -822,7 +822,7 @@ export default function StudentLessons() {
 
         {canCancel && (
           <AlertDialog open={tooSoonOpen} onOpenChange={setTooSoonOpen}>
-            <AlertDialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-ivory">
+            <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle className="text-ivory">
                   {t('ui.studentLessons.tooCloseToCancel')}

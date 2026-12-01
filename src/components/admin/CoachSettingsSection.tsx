@@ -224,7 +224,7 @@ export function CoachSettingsSection() {
 
       {/* Confirm unlink dialog */}
       <AlertDialog open={confirmAction === 'unlink'} onOpenChange={() => setConfirmAction(null)}>
-        <AlertDialogContent className="bg-[#1a2e23] border-white/10">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">Confirm bulk unlink</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">

@@ -430,7 +430,7 @@ export default function StudentHighlights() {
       {/* Delete confirmation */}
       {/* Edit highlight dialog */}
       <Dialog open={!!editHighlight} onOpenChange={(o) => !o && setEditHighlight(null)}>
-        <DialogContent className="glass-card border-white/15 sm:max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-ivory">{t('media.editHighlightTitle')}</DialogTitle>
           </DialogHeader>
@@ -466,7 +466,7 @@ export default function StudentHighlights() {
 
       {/* Delete confirmation */}
       <AlertDialog open={!!confirmDeleteId} onOpenChange={(o) => !o && setConfirmDeleteId(null)}>
-        <AlertDialogContent className="glass-card border-white/15">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">{t('media.deleteHighlightTitle')}</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">

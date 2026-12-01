@@ -553,7 +553,7 @@ export default function AdminProZone() {
       </main>
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent className="bg-zinc-950 border-white/10">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle className="text-ivory">Edit media</DialogTitle>
           </DialogHeader>
@@ -599,7 +599,7 @@ export default function AdminProZone() {
       </Dialog>
 
       <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
-        <AlertDialogContent className="bg-zinc-950 border-white/10">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">Delete this item?</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">
@@ -620,7 +620,7 @@ export default function AdminProZone() {
 
       {/* Preview media (full player + main picture) */}
       <Dialog open={!!previewing} onOpenChange={(o) => !o && setPreviewing(null)}>
-        <DialogContent className="max-w-3xl bg-zinc-950 border-white/10 p-3">
+        <DialogContent className="max-w-3xl p-3">
           {previewing && (
             <div className="space-y-3">
               {previewing.file_type === 'image' ? (
@@ -663,7 +663,7 @@ export default function AdminProZone() {
 
       {/* Rename category */}
       <Dialog open={!!renamingCat} onOpenChange={(o) => !o && setRenamingCat(null)}>
-        <DialogContent className="bg-zinc-950 border-white/10">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle className="text-ivory">Rename category</DialogTitle>
           </DialogHeader>
@@ -718,7 +718,7 @@ export default function AdminProZone() {
 
       {/* Add new custom section */}
       <Dialog open={addingSection} onOpenChange={(o) => !o && setAddingSection(false)}>
-        <DialogContent className="bg-zinc-950 border-white/10">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle className="text-ivory">Add new section</DialogTitle>
           </DialogHeader>
@@ -774,7 +774,7 @@ export default function AdminProZone() {
 
       {/* Confirm delete custom section */}
       <AlertDialog open={!!confirmDeleteCat} onOpenChange={(o) => !o && setConfirmDeleteCat(null)}>
-        <AlertDialogContent className="bg-zinc-950 border-white/10">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">
               Delete "{confirmDeleteCat?.label}"?
