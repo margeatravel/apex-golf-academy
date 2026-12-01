@@ -485,6 +485,10 @@ export const misc = {
     bookingBackDashboard: 'Back to Home',
     bookingSignInAgain: 'Please sign in again.',
     bookingCheckoutError: 'Lesson booked, but checkout could not be opened.',
+    bookingPaymentPendingTitle: 'Payment pending',
+    bookingPaymentPendingDesc: 'Your class is booked, but the payment did not open. Try again — the class is not confirmed until the payment goes through.',
+    bookingRetryPayment: 'Try payment again',
+    bookingPaymentPendingNote: 'If you close this window, the class stays booked as pending payment.',
 
     previewViewingPortal: 'Preview mode / Viewing {name}.',
     previewWritesLive: 'Changes are saved for real.',
@@ -1053,6 +1057,10 @@ export const misc = {
     bookingBackDashboard: 'Volver al Inicio',
     bookingSignInAgain: 'Inicia sesión de nuevo.',
     bookingCheckoutError: 'La clase quedó reservada, pero no se pudo abrir el pago.',
+    bookingPaymentPendingTitle: 'Pago pendiente',
+    bookingPaymentPendingDesc: 'Tu clase quedó apartada, pero el pago no se abrió. Inténtalo de nuevo: la clase no queda confirmada hasta que el pago pase.',
+    bookingRetryPayment: 'Intentar pagar de nuevo',
+    bookingPaymentPendingNote: 'Si cierras esta ventana, la clase queda apartada como pago pendiente.',
 
     previewViewingPortal: 'Modo preview / Viendo a {name}.',
     previewWritesLive: 'Los cambios sí se guardan.',

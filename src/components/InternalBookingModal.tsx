@@ -224,6 +224,11 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
     paidWith: 'package' | 'membership' | 'card' | 'cash_transfer';
   } | null>(null);
 
+  // Card checkout failed to open: the lesson is booked but NOT paid, so the
+  // success screen must not claim it is confirmed (1 Dec 2026).
+  const [checkoutFailed, setCheckoutFailed] = useState(false);
+  const [checkoutLessonId, setCheckoutLessonId] = useState<string | null>(null);
+
   // Reset attendee choice when the package changes (different members).
   useEffect(() => {
     setAttendeeIds(null);
@@ -243,6 +248,8 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
       setFixedDone(null);
       setMonthCursor(startOfMonthISO(today));
       setConfirmation(null);
+      setCheckoutFailed(false);
+      setCheckoutLessonId(null);
       setPaymentMethod('package');
       setSelectedPackageId(null);
       setAuthTimedOut(false);
@@ -462,6 +469,9 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
           const checkoutUrl = checkoutRes.data?.url;
           if (checkoutRes.error || !checkoutUrl) {
             console.error('create-checkout failed', checkoutRes.error, checkoutRes.data);
+            // Booked but NOT paid: show the pending-payment screen, never the success screen.
+            setCheckoutFailed(true);
+            setCheckoutLessonId(body.lessonId);
             toast.error(t('misc.bookingCheckoutError'));
           } else {
             window.location.assign(checkoutUrl);
@@ -469,6 +479,8 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
           }
         } catch (e: any) {
           console.error('create-checkout threw', e);
+          setCheckoutFailed(true);
+          setCheckoutLessonId(body.lessonId);
           toast.error(t('misc.bookingCheckoutError'));
         }
       }
@@ -476,6 +488,36 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
       setStep(4);
     } catch (e: any) {
       toast.error(e?.message ?? t('misc.bookingFailed'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleRetryCheckout() {
+    if (!checkoutLessonId) return;
+    setSubmitting(true);
+    try {
+      const checkoutRes = await supabase.functions.invoke('create-checkout', {
+        body: {
+          priceId: resolvedPriceId,
+          mode: 'payment',
+          quantity: 1,
+          item: 'individual',
+          coachId: previewCoachPricingId ?? profile?.assigned_coach_id ?? null,
+          currency: 'mxn',
+          metadata: { lesson_id: checkoutLessonId },
+        },
+      });
+      const checkoutUrl = checkoutRes.data?.url;
+      if (checkoutRes.error || !checkoutUrl) {
+        console.error('create-checkout retry failed', checkoutRes.error, checkoutRes.data);
+        toast.error(t('misc.bookingCheckoutError'));
+      } else {
+        window.location.assign(checkoutUrl);
+      }
+    } catch (e: any) {
+      console.error('create-checkout retry threw', e);
+      toast.error(t('misc.bookingCheckoutError'));
     } finally {
       setSubmitting(false);
     }
@@ -1054,8 +1096,66 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
             </div>
           )}
 
+          {/* STEP 4 — Payment pending (checkout did not open: booked but NOT paid) */}
+          {mode === 'single' && step === 4 && selectedDate && selectedTime && checkoutFailed && (
+            <div className="space-y-5 text-center pt-4">
+              <div
+                className="mx-auto h-16 w-16 rounded-full flex items-center justify-center"
+                style={{
+                  background: 'rgba(240,192,64,0.10)',
+                  border: '1px solid rgba(240,192,64,0.45)',
+                }}
+              >
+                <AlertCircle className="h-8 w-8" style={{ color: '#F0C040' }} />
+              </div>
+              <div>
+                <h3 className="text-ivory font-heading text-xl">{t('misc.bookingPaymentPendingTitle')}</h3>
+                <p className="text-ivory/60 text-sm mt-1">{t('misc.bookingPaymentPendingDesc')}</p>
+              </div>
+
+              <div
+                className="text-left rounded-xl px-4 py-3 space-y-2"
+                style={{
+                  background: 'rgba(255,255,255,0.05)',
+                  border: '1px solid rgba(255,255,255,0.10)',
+                  backdropFilter: 'blur(12px)',
+                  WebkitBackdropFilter: 'blur(12px)',
+                }}
+              >
+                <div className="flex justify-between gap-3">
+                  <span className="text-ivory/55 text-[11px] uppercase tracking-wider">{t('misc.bookingDate')}</span>
+                  <span className="text-ivory text-sm font-medium">{fmtFullDate(selectedDate)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-ivory/55 text-[11px] uppercase tracking-wider">{t('misc.bookingTime')}</span>
+                  <span className="text-ivory text-sm font-medium">{fmtTime12(selectedTime)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-ivory/55 text-[11px] uppercase tracking-wider">{t('misc.bookingTypeLabel')}</span>
+                  <span className="text-ivory text-sm font-medium">{lessonTypeLabel(lessonType)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-ivory/55 text-[11px] uppercase tracking-wider">{t('misc.bookingCoach')}</span>
+                  <span className="text-ivory text-sm font-medium">{t('common.yourCoach')}</span>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                onClick={handleRetryCheckout}
+                disabled={submitting}
+                className="w-full bg-gold-accent text-black hover:bg-gold-accent/90"
+              >
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CreditCard className="h-4 w-4 mr-2" />}
+                {t('misc.bookingRetryPayment')}
+              </Button>
+
+              <p className="text-ivory/45 text-[11px]">{t('misc.bookingPaymentPendingNote')}</p>
+            </div>
+          )}
+
           {/* STEP 4 — Success */}
-          {mode === 'single' && step === 4 && selectedDate && selectedTime && (
+          {mode === 'single' && step === 4 && selectedDate && selectedTime && !checkoutFailed && (
             <div className="space-y-5 text-center pt-4">
               <div
                 className="mx-auto h-16 w-16 rounded-full flex items-center justify-center"
