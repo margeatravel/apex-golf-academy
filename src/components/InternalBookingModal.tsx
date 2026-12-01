@@ -437,8 +437,19 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
       // If student chose card payment, redirect to Stripe checkout after booking
       if (body?.needsStripeCheckout) {
         try {
+          // Send item + coach so the server resolves the price from the coach's
+          // pricing (and creates a real Stripe price when the stored id is
+          // still a demo placeholder) — a bare priceId fails with a 400.
           const checkoutRes = await supabase.functions.invoke('create-checkout', {
-            body: { priceId: resolvedPriceId, mode: 'payment', metadata: { lesson_id: body.lessonId } },
+            body: {
+              priceId: resolvedPriceId,
+              mode: 'payment',
+              quantity: 1,
+              item: 'individual',
+              coachId: previewCoachPricingId ?? profile?.assigned_coach_id ?? null,
+              currency: 'mxn',
+              metadata: { lesson_id: body.lessonId },
+            },
           });
           const checkoutUrl = checkoutRes.data?.url;
           if (checkoutRes.error || !checkoutUrl) {

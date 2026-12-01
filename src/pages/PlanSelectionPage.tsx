@@ -256,15 +256,33 @@ export default function PlanSelectionPage() {
     }
   };
 
+  // Lesson/package purchases must tell create-checkout the item + coach: the
+  // server resolves the price from the coach's pricing and creates a real
+  // Stripe price when the stored id is still a demo placeholder (price_demo_*).
+  // Sending only the priceId fails with a 400 in that case (Manolo, 1 Dec 2026).
   const handlePurchase = async (
     priceId: string,
     mode: 'payment' | 'subscription' = 'payment',
     quantity: number = 1,
+    item?: 'individual' | 'package',
+    packageSize?: number,
   ) => {
     setLoadingCheckout(priceId);
     try {
       const { data, error } = await supabase.functions.invoke('create-checkout', {
-        body: { priceId, mode, quantity },
+        body: {
+          priceId,
+          mode,
+          quantity,
+          ...(item
+            ? {
+                item,
+                ...(item === 'package' ? { packageSize } : {}),
+                coachId: previewCoachPricingId ?? profile?.assigned_coach_id ?? null,
+                currency: 'mxn',
+              }
+            : {}),
+        },
       });
       if (error) throw error;
       if (data?.url) { window.location.href = data.url; } else { throw new Error('No checkout URL received'); }
@@ -805,7 +823,7 @@ export default function PlanSelectionPage() {
                   </div>
                 </div>
                 <Button
-                  onClick={() => handlePurchase(INDIVIDUAL_LESSON_PRICE_ID, 'payment', individualQty)}
+                  onClick={() => handlePurchase(INDIVIDUAL_LESSON_PRICE_ID, 'payment', individualQty, 'individual')}
                   disabled={loadingCheckout === INDIVIDUAL_LESSON_PRICE_ID}
                   className="w-full mt-4 btn-green h-11"
                 >
@@ -833,7 +851,7 @@ export default function PlanSelectionPage() {
                 {PACKAGES.map((pkg) => (
                   <button
                     key={pkg.lessons}
-                    onClick={() => handlePurchase(pkg.priceId)}
+                    onClick={() => handlePurchase(pkg.priceId, 'payment', 1, 'package', pkg.lessons)}
                     disabled={loadingCheckout !== null}
                     className="w-full relative glass-card p-5 text-left transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-60"
                     style={{
