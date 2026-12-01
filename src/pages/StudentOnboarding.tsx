@@ -31,7 +31,6 @@ type Stage =
   | 'q4'
   | 'building'
   | 'plan'
-  | 'contrast'
   | 'testimonials'
   | 'paywall';
 
@@ -598,39 +597,11 @@ export default function StudentOnboarding() {
 
               <Button
                 type="button"
-                onClick={() => setStage('contrast')}
+                onClick={() => setStage('testimonials')}
                 className="h-12 w-full rounded-2xl bg-gold-accent font-bold text-accent-foreground hover:bg-gold-accent/90"
               >
                 {t('onboarding.continuePlan')}
               </Button>
-            </div>
-          )}
-
-          {stage === 'contrast' && (
-            <div className="space-y-7 text-center">
-              <h1 className="text-3xl font-bold leading-tight text-ivory">{t('onboarding.contrastTitle')}</h1>
-              <div className="rounded-2xl border border-border bg-card px-8 pb-5 pt-8">
-                <div className="flex items-end justify-center gap-14" style={{ height: 180 }}>
-                  {[
-                    { label: t('onboarding.withoutPlan'), value: t('onboarding.contrastWithoutPlanValue'), pct: 9, gold: false },
-                    { label: t('onboarding.withPlan'), value: t('onboarding.contrastWithPlanValue'), pct: 91, gold: true },
-                  ].map((bar) => (
-                    <div key={bar.label} className="flex h-full w-16 flex-col items-center justify-end gap-2">
-                      <span className="text-sm font-bold text-ivory">{bar.value}</span>
-                      <div
-                        className="w-16 rounded-lg"
-                        style={{
-                          height: Math.max(12, (bar.pct / 100) * 140),
-                          backgroundColor: bar.gold ? '#F0C040' : '#9CA3AF',
-                        }}
-                      />
-                      <span className="text-xs text-ivory/60">{bar.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <p className="text-xs text-ivory/40">{t('onboarding.contrastPlaceholder')}</p>
-              <ContinueButton onClick={() => setStage('testimonials')} />
             </div>
           )}
 
