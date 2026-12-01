@@ -105,6 +105,8 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
   // Joint lessons: who attends. Null = default (just the booker).
   const [attendeeIds, setAttendeeIds] = useState<string[] | null>(null);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  // Prices gate: students without a package see prices before the calendar (1 Dec 2026).
+  const [showPricing, setShowPricing] = useState(false);
 
   const lessonTypeLabel = (v: string) =>
     v === 'Range' ? t('misc.bookingLessonTypeRange')
@@ -204,6 +206,9 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
     return packages.length > 0;
   })();
 
+  // Prices gate: no package and not Apex → show prices before the calendar.
+  const showPricesGate = showPricing && hasActivePackage === false && !isApexMember;
+
   // Default: package when available (student still confirms it explicitly), card otherwise.
   useEffect(() => {
     if (hasActivePackage === false) setPaymentMethod((p) => (p === 'package' ? 'card' : p));
@@ -233,6 +238,7 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
       setStep(1);
       setMode(null);
       setShowPlanGate(false);
+      setShowPricing(false);
       setFixedSlotId(null);
       setFixedDone(null);
       setMonthCursor(startOfMonthISO(today));
@@ -353,6 +359,8 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
     }
     setShowPlanGate(false);
     setMode(next);
+    // No package? Show prices before the availability calendar (1 Dec 2026).
+    setShowPricing(next === 'single' && hasActivePackage === false && !isApexMember);
     setStep(1);
   }
 
@@ -691,8 +699,59 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
             </div>
           )}
 
+          {/* PRICES — shown before the calendar when the student has no package (1 Dec 2026) */}
+          {mode === 'single' && step === 1 && showPricesGate && (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => { setMode(null); setShowPricing(false); }}
+                className="flex items-center gap-1 text-sm text-ivory/60 hover:text-ivory"
+              >
+                <ChevronLeft className="h-4 w-4" /> {t('misc.bookingBack')}
+              </button>
+              <div>
+                <p className="text-ivory font-heading text-lg">{t('misc.bookingPricesTitle')}</p>
+                <p className="text-ivory/50 text-xs mt-0.5">{t('misc.bookingPricesSub')}</p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] divide-y divide-white/5">
+                <div className="flex items-center justify-between px-4 py-3">
+                  <span className="text-ivory text-sm">{t('misc.bookingPricesSingle')}</span>
+                  <span className="text-ivory font-semibold text-sm">{fmtMXNStr(resolvedDisplayPrice)}</span>
+                </div>
+                {(pricingSettings?.packages ?? []).map((pkg: any) => {
+                  const price = effectivePlan === 'pro' && pkg.pro_price ? Number(pkg.pro_price) : Number(pkg.price);
+                  const per = Number(pkg.lessons) > 0 ? Math.round(price / Number(pkg.lessons)) : 0;
+                  return (
+                    <div key={pkg.lessons} className="flex items-center justify-between px-4 py-3">
+                      <span className="text-ivory text-sm">{t('misc.bookingPricesPack').replace('{n}', String(pkg.lessons))}</span>
+                      <span className="text-right">
+                        <span className="block text-ivory font-semibold text-sm">{fmtMXNStr(price)}</span>
+                        <span className="text-ivory/50 text-xs">{t('misc.bookingPricesPerLesson').replace('{amount}', fmtMXNStr(per))}</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="space-y-2">
+                <Button
+                  className="w-full bg-gold-accent text-black hover:bg-gold-accent/90"
+                  onClick={() => { onOpenChange(false); navigate('/plans?tab=pricing'); }}
+                >
+                  {t('misc.bookingBuyPackage')}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full border-white/20 bg-white/5 text-ivory hover:bg-white/10"
+                  onClick={() => setShowPricing(false)}
+                >
+                  {t('misc.bookingPricesContinue')}
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* STEP 1 — Date */}
-          {mode === 'single' && step === 1 && (
+          {mode === 'single' && step === 1 && !showPricesGate && (
             <div className="space-y-4">
               <button
                 type="button"

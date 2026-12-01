@@ -126,6 +126,7 @@ export default function StudentLessons() {
   const queryClient = useQueryClient();
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [rescheduleBookOpen, setRescheduleBookOpen] = useState(false);
+  const navigate = useNavigate();
 
   // Refetch lessons, packages, videos and any related cached data.
   const refreshLessons = async () => {
@@ -1070,11 +1071,11 @@ export default function StudentLessons() {
             <TabsTrigger value="upcoming" className="glass-pill-tab flex-1 whitespace-nowrap text-xs sm:text-sm px-3">
               {t('ui.studentLessons.tabScheduled')} ({upcomingLessons.length})
             </TabsTrigger>
-            <TabsTrigger value="past" className="glass-pill-tab flex-1 whitespace-nowrap text-xs sm:text-sm px-3">
-              {t('ui.studentLessons.tabTaken')} ({pastCompletedLessons.length})
-            </TabsTrigger>
             <TabsTrigger value="packages" className="glass-pill-tab flex-1 whitespace-nowrap text-xs sm:text-sm px-3">
               {t('ui.studentLessons.tabPackages')} ({packages.length})
+            </TabsTrigger>
+            <TabsTrigger value="past" className="glass-pill-tab flex-1 whitespace-nowrap text-xs sm:text-sm px-3">
+              {t('ui.studentLessons.tabTaken')} ({pastCompletedLessons.length})
             </TabsTrigger>
           </TabsList>
 
@@ -1101,6 +1102,39 @@ export default function StudentLessons() {
 
             {/* Booking CTAs live at the END of the Scheduled tab. */}
             <UpcomingBookingSection email={profile?.email} />
+          </TabsContent>
+
+          <TabsContent value="packages" className="animate-fade-in">
+            {!hasLinkedCoach && (
+              <div className="mb-4">
+                <LinkCoachCard variant="banner" />
+              </div>
+            )}
+            {packages.length > 0 ? (
+              <div className="space-y-4">
+                <Button
+                  variant="outline"
+                  className="w-full border-white/20 bg-white/5 text-ivory hover:bg-white/10"
+                  onClick={() => navigate('/plans?tab=pricing')}
+                >
+                  {t('ui.studentLessons.viewPrices')}
+                </Button>
+                {packages.map((pkg) => (
+                  <PackageCard key={pkg.id} pkg={pkg} />
+                ))}
+              </div>
+            ) : (
+              <div className="glass-card p-12 text-center">
+                <div className="h-16 w-16 rounded-2xl bg-white/5 flex items-center justify-center mx-auto mb-5">
+                  <Package className="h-8 w-8 text-ivory/40" />
+                </div>
+                <p className="text-ivory/70 font-medium text-lg mb-2">{t('ui.studentLessons.noPackagesTitle')}</p>
+                <p className="text-sm text-ivory/40 mb-6">
+                  {t('ui.studentLessons.emptyPackages')}
+                </p>
+                <EmptyPackagesCtas />
+              </div>
+            )}
           </TabsContent>
 
           <TabsContent value="past" className="animate-fade-in">
@@ -1167,32 +1201,6 @@ export default function StudentLessons() {
                 </div>
                 <p className="text-ivory/70 font-medium text-lg">{t('ui.studentLessons.noPast')}</p>
                 <p className="text-sm text-ivory/40 mt-2">{t('ui.studentLessons.noPastSub')}</p>
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="packages" className="animate-fade-in">
-            {!hasLinkedCoach && (
-              <div className="mb-4">
-                <LinkCoachCard variant="banner" />
-              </div>
-            )}
-            {packages.length > 0 ? (
-              <div>
-                {packages.map((pkg) => (
-                  <PackageCard key={pkg.id} pkg={pkg} />
-                ))}
-              </div>
-            ) : (
-              <div className="glass-card p-12 text-center">
-                <div className="h-16 w-16 rounded-2xl bg-white/5 flex items-center justify-center mx-auto mb-5">
-                  <Package className="h-8 w-8 text-ivory/40" />
-                </div>
-                <p className="text-ivory/70 font-medium text-lg mb-2">{t('ui.studentLessons.noPackagesTitle')}</p>
-                <p className="text-sm text-ivory/40 mb-6">
-                  {t('ui.studentLessons.emptyPackages')}
-                </p>
-                <EmptyPackagesCtas />
               </div>
             )}
           </TabsContent>
