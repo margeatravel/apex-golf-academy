@@ -498,7 +498,7 @@ export default function Auth() {
 
       {/* Right Side — Login Form */}
       <div className="flex-1 flex items-center justify-center p-6 md:p-12">
-        <div className="w-full max-w-md lg:max-w-md space-y-8">
+        <div className="w-full max-w-md lg:max-w-md space-y-5 sm:space-y-8">
           {/* Mobile/tablet — headline only above the login form, so the
               sign-in card is visible without scrolling. The marketing
               description + showcase live BELOW the login card.
@@ -509,9 +509,10 @@ export default function Auth() {
 
           {/* Login card */}
           <div id="login" className="glass-card overflow-hidden scroll-mt-8">
-            {/* Coaching-moment accent banner — flush to the top of the card */}
+            {/* Coaching-moment accent banner — a slim strip on phones so the
+                login form fits the screen; full 16/9 on tablet and up. */}
             <div
-              className="relative aspect-[16/9] w-full"
+              className="relative h-24 sm:aspect-[16/9] sm:h-auto w-full"
               style={{
                 backgroundImage: "url('/images/auth-card-accent.jpg')",
                 backgroundSize: 'cover',
@@ -529,7 +530,7 @@ export default function Auth() {
               />
             </div>
 
-            <div className="p-8">
+            <div className="p-5 sm:p-8">
             {referralInfo && !isStaffInvite && !staffMode && (
               <div className="mb-6 flex items-start gap-3 p-4 rounded-xl bg-green-accent/10 border border-green-accent/40">
                 <Sparkles className="h-5 w-5 text-green-accent mt-0.5 shrink-0" />
@@ -583,8 +584,8 @@ export default function Auth() {
             )}
 
 
-            <div className="space-y-2 text-center mb-8">
-              <h2 className="text-3xl font-heading font-bold text-ivory">
+            <div className="space-y-2 text-center mb-5 sm:mb-8">
+              <h2 className="text-2xl sm:text-3xl font-heading font-bold text-ivory">
                 {staffMode
                   ? (staffKind === 'coach'
                       ? (isLogin ? t('auth.coachSignIn') : t('auth.coachCreateAccount'))

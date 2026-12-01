@@ -29,7 +29,7 @@ export function AuthHero({ hideLogo = false, headlineOnly = false, descriptionOn
   }
 
   return (
-    <section className="text-center pt-4 pb-6 sm:pb-8 space-y-6">
+    <section className="text-center pt-2 pb-4 sm:pt-4 sm:pb-8 space-y-4 sm:space-y-6">
       {!hideLogo && (
         <div className="flex justify-center">
           <ApexMark size="xl" glow />
@@ -37,7 +37,7 @@ export function AuthHero({ hideLogo = false, headlineOnly = false, descriptionOn
       )}
 
       <div className="space-y-3 max-w-xl mx-auto">
-        <h1 className="text-3xl sm:text-5xl font-heading font-bold text-ivory leading-tight">
+        <h1 className="text-2xl sm:text-5xl font-heading font-bold text-ivory leading-tight">
           Train smarter.
           <br />
           <span className="text-gold-accent">Play better.</span>
