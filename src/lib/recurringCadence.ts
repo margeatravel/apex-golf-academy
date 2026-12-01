@@ -54,6 +54,21 @@ export function cadencesOverlap(
   return d % gcd(x, y) === 0;
 }
 
+/**
+ * How often two periodic cadences land on the same week: every
+ * lcm(n1, n2) weeks. E.g. every 2 weeks vs every 3 weeks coincide
+ * 1 in every 6 weeks; every 2 vs every 4 coincide 1 in every 4.
+ * Used to explain an interleave ("coinciden 1 de cada 6 semanas").
+ */
+export function coincidenceWeeks(
+  n1: number | null | undefined,
+  n2: number | null | undefined,
+): number {
+  const x = Math.max(1, n1 ?? 1);
+  const y = Math.max(1, n2 ?? 1);
+  return (x * y) / gcd(x, y);
+}
+
 /** First date on/after `fromDate` (YYYY-MM-DD) that falls on `weekday` (0=Sun). */
 export function firstWeekdayOnOrAfter(fromDate: string, weekday: number): string {
   const dt = parseLocal(fromDate);

@@ -44,6 +44,24 @@ function isCadenceWeek(dateStr: string, anchor: string | null | undefined, n: nu
   return weeks >= 0 && weeks % n === 0;
 }
 
+/** "08:00" → minutes since midnight. */
+function timeToMinutes(t: string): number {
+  const [hh, mm] = String(t).substring(0, 5).split(":").map((n) => parseInt(n, 10));
+  return (hh || 0) * 60 + (mm || 0);
+}
+
+/** Playing Lessons span 2 hours, like the client's getSlotDurationMinutes. */
+function effectiveDurationMinutes(durationMinutes: number | null | undefined, lessonType: string | null | undefined): number {
+  if (lessonType === "Playing Lesson") return 120;
+  const d = Number(durationMinutes);
+  return Number.isFinite(d) && d > 0 ? d : 60;
+}
+
+/** Half-open interval overlap: [s1, e1) vs [s2, e2). */
+function intervalsOverlap(s1: number, e1: number, s2: number, e2: number): boolean {
+  return s1 < e2 && s2 < e1;
+}
+
 function firstOccurrenceOnOrAfter(base: Date, weekday: number) {
   const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate()));
   const diff = (weekday - d.getUTCDay() + 7) % 7;
@@ -280,6 +298,34 @@ Deno.serve(async (req) => {
           usable = totalCapacity - used > 0;
         }
         if (!usable) pkgId = null;
+      }
+
+      // Interleave guard: another lesson (any student, same coach) already
+      // occupies this time — don't materialize on top of it. The bulk
+      // generator below applies the same rule, so a projected occurrence
+      // on a collision week stays a projection of the slot that owns it.
+      if (slot.coach_id) {
+        const matStart = timeToMinutes(timeStr);
+        const matEnd = matStart + effectiveDurationMinutes(slot.duration_minutes, slot.lesson_type);
+        const { data: clash, error: clashErr } = await supabase
+          .from("lessons")
+          .select("lesson_time, duration_minutes, lesson_type")
+          .eq("coach_id", slot.coach_id)
+          .eq("lesson_date", materializeDate)
+          .neq("status", "cancelled")
+          .eq("skipped", false);
+        if (clashErr) throw clashErr;
+        const clashHit = (clash ?? []).some((l: any) => {
+          const s = timeToMinutes(String(l.lesson_time));
+          const e = s + effectiveDurationMinutes(l.duration_minutes, l.lesson_type);
+          return intervalsOverlap(matStart, matEnd, s, e);
+        });
+        if (clashHit) {
+          return new Response(
+            JSON.stringify({ ok: false, error: "Horario ocupado" }),
+            { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 409 },
+          );
+        }
       }
 
       const { data: insertedRow, error: insErr } = await supabase
@@ -559,8 +605,55 @@ Deno.serve(async (req) => {
       }
     }
     candidates.sort((a, b) =>
-      (a.dateStr + a.timeStr).localeCompare(b.dateStr + b.timeStr),
+      (a.dateStr + a.timeStr).localeCompare(b.dateStr + b.timeStr) ||
+      // Same date+time: the older slot keeps the week, so interleaved
+      // cadences resolve deterministically (no coin flip on regeneration).
+      String(a.slot.created_at ?? '').localeCompare(String(b.slot.created_at ?? '')) ||
+      String(a.slot.id).localeCompare(String(b.slot.id)),
     );
+
+    // ── Interleave guard: one coach can't teach two students at the same
+    // time. Two recurring slots at the same weekday/time with different
+    // cadences (e.g. every 2 vs every 3 weeks) only collide every lcm
+    // weeks — on those weeks the older slot keeps the class and the newer
+    // one simply has no lesson (no package deduction). Preload every
+    // non-cancelled lesson for the coaches in this run (manual lessons and
+    // lessons from slots this run didn't regenerate included) so the check
+    // below sees them; lessons inserted by this run are added as we go.
+    const occupiedByCoach = new Map<string, { dateStr: string; startMin: number; endMin: number }[]>();
+    {
+      const maxDate = candidates.length > 0 ? candidates[candidates.length - 1].dateStr : todayStr;
+      const coachIds = Array.from(new Set((slotsToProcess as any[]).map((s: any) => s.coach_id).filter(Boolean)));
+      if (coachIds.length > 0 && maxDate >= todayStr) {
+        const { data: occLessons, error: occErr } = await supabase
+          .from("lessons")
+          .select("lesson_date, lesson_time, duration_minutes, lesson_type, coach_id")
+          .in("coach_id", coachIds)
+          .gte("lesson_date", todayStr)
+          .lte("lesson_date", maxDate)
+          .neq("status", "cancelled")
+          .eq("skipped", false);
+        if (occErr) throw occErr;
+        for (const l of (occLessons ?? []) as any[]) {
+          const d = String(l.lesson_date).substring(0, 10);
+          const sMin = timeToMinutes(String(l.lesson_time));
+          const arr = occupiedByCoach.get(String(l.coach_id)) ?? [];
+          arr.push({ dateStr: d, startMin: sMin, endMin: sMin + effectiveDurationMinutes(l.duration_minutes, l.lesson_type) });
+          occupiedByCoach.set(String(l.coach_id), arr);
+        }
+      }
+    }
+    const isOccupied = (coachId: string | null | undefined, dateStr: string, startMin: number, endMin: number): boolean => {
+      if (!coachId) return false;
+      const arr = occupiedByCoach.get(coachId) ?? [];
+      return arr.some((o) => o.dateStr === dateStr && intervalsOverlap(startMin, endMin, o.startMin, o.endMin));
+    };
+    const markOccupied = (coachId: string | null | undefined, dateStr: string, startMin: number, endMin: number): void => {
+      if (!coachId) return;
+      const arr = occupiedByCoach.get(coachId) ?? [];
+      arr.push({ dateStr, startMin, endMin });
+      occupiedByCoach.set(coachId, arr);
+    };
 
     // Per-package remaining cap, lazily loaded.
     const packageCap = new Map<string, number>(); // remaining slots we can still create
@@ -700,6 +793,16 @@ Deno.serve(async (req) => {
         pkgId = next;
       }
 
+      // Interleave guard: another lesson (any student, same coach) already
+      // occupies this time — the older slot keeps the week, this candidate
+      // is skipped without consuming package capacity.
+      const candStart = timeToMinutes(timeStr);
+      const candEnd = candStart + effectiveDurationMinutes(c.duration, c.lessonType);
+      if (isOccupied(slot.coach_id ?? null, dateStr, candStart, candEnd)) {
+        skipped++;
+        continue;
+      }
+
       const { data: existing, error: existsErr } = await supabase
         .from("lessons")
         .select("id")
@@ -756,6 +859,7 @@ Deno.serve(async (req) => {
         continue;
       }
       await insertLessonAttendees(supabase, insertedRow.id, slotAttendeeIds(slot));
+      markOccupied(slot.coach_id ?? null, dateStr, candStart, candEnd);
       inserted++;
       if (pkgId) {
         const cur = packageCap.get(pkgId) ?? 0;

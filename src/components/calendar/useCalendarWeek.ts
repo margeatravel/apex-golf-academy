@@ -52,10 +52,18 @@ export function useCalendarWeek(weekDates: Date[]) {
       // ── recurring slots (fixed schedule)
       const recurringQuery = supabase
         .from('recurring_lesson_slots')
-        .select('id, student_id, weekday, start_time, duration_minutes, lesson_type, notes, is_active, package_id, starts_on, paused_until, ends_on, interval_weeks, interval_anchor')
+        .select('id, student_id, weekday, start_time, duration_minutes, lesson_type, notes, is_active, package_id, starts_on, paused_until, ends_on, interval_weeks, interval_anchor, created_at')
         .eq('is_active', true);
       if (coachId) recurringQuery.eq('coach_id', coachId);
       const { data: recurring = [] } = await recurringQuery;
+      // Oldest slot first: at the same weekday/time, the older slot's tile
+      // renders first, so a newer interleaved slot never covers it and its
+      // off-cadence weeks stay open instead of duplicating the tile.
+      (recurring as any[]).sort(
+        (a, b) =>
+          String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) ||
+          String(a.id).localeCompare(String(b.id)),
+      );
 
       // ── per-package projection budget (stops projecting once package runs out)
       const allowedProjections = await buildProjectionBudget(
@@ -332,6 +340,14 @@ export function useCalendarWeek(weekDates: Date[]) {
             (l: any) => l.recurring_slot_id === r.id || l.student_id === (r as any).student_id,
           ) ?? lessonsHere?.[0];
 
+          // Interleave: this concrete lesson belongs to ANOTHER recurring
+          // slot (same time, different cadence, collision week) — leave it
+          // in lessonAt for that slot (or step 2) instead of rendering it
+          // under this one and double-booking the tile.
+          if (lessonHere?.recurring_slot_id && lessonHere.recurring_slot_id !== r.id) {
+            continue;
+          }
+
           if (lessonHere) {
             // a concrete lesson takes the slot; render based on its state.
             // Skipped lessons are hidden entirely — only an open spot may appear below.
@@ -429,8 +445,12 @@ export function useCalendarWeek(weekDates: Date[]) {
               }
               continue;
             }
+            // A tile already owns this time — an earlier lesson covering it,
+            // or another slot's projection at the exact same time (interleaved
+            // cadences, neither with a concrete lesson yet). Don't stack a
+            // second tile on it; the older slot renders first by sort order.
             const recBlocking = getSlotBlockedBy(t, map[iso] || []);
-            if (recBlocking && recBlocking.start_time !== t) continue;
+            if (recBlocking) continue;
             if (findCoveringLesson(iso, t)) continue;
             map[iso].push({
               id: `rec-${r.id}-${iso}`,

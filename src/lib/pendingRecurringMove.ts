@@ -321,6 +321,15 @@ export interface FutureSpotConflict {
   resumesOn: string; // YYYY-MM-DD — the paused slot's paused_until
 }
 
+export interface HardSpotConflict {
+  studentId: string | null;
+  studentName: string;
+  weekday: number;
+  startTime: string; // HH:MM
+  intervalWeeks: number;
+  intervalAnchor: string | null;
+}
+
 /**
  * Paused-aware conflict check for creating a NEW recurring spot.
  *
@@ -332,7 +341,9 @@ export interface FutureSpotConflict {
  *
  * A slot that already ended (ends_on <= effective date) blocks nothing.
  * Everything else that overlaps is a `hard` conflict, same format as
- * findRecurringMoveConflicts ("Ana López · Tue 12:30pm").
+ * findRecurringMoveConflicts ("Ana López · Tue 12:30pm"). `hardSlots`
+ * carries the same conflicts structured (with each blocker's cadence) so
+ * callers can offer to interleave instead of blocking.
  */
 export async function findRecurringSpotConflicts(opts: {
   weekday: number;
@@ -343,7 +354,7 @@ export async function findRecurringSpotConflicts(opts: {
   effectiveDate?: string | null;
   intervalWeeks?: number | null;
   intervalAnchor?: string | null;
-}): Promise<{ hard: string[]; future: FutureSpotConflict[] }> {
+}): Promise<{ hard: string[]; future: FutureSpotConflict[]; hardSlots: HardSpotConflict[] }> {
   const start = timeToMinutes(normalizeTimeHM(opts.startTime));
   const end =
     start +
@@ -364,6 +375,7 @@ export async function findRecurringSpotConflicts(opts: {
   const future: FutureSpotConflict[] = [];
   const seenFuture = new Set<string>();
   const seenHard = new Set<string>();
+  const hardSlotsRaw: { studentId: string | null; weekday: number; time: string; n: number | null; a: string | null }[] = [];
 
   for (const row of (data as any[]) || []) {
     const endsOn = row.ends_on ? String(row.ends_on).substring(0, 10) : null;
@@ -408,6 +420,7 @@ export async function findRecurringSpotConflicts(opts: {
           if (seenHard.has(row.id)) continue;
           seenHard.add(row.id);
           hard.push(`${WEEKDAYS_SHORT_LABEL[leg.weekday]} ${fmtTime12h(leg.time)}|${row.student_id ?? ''}`);
+          hardSlotsRaw.push({ studentId: row.student_id ?? null, weekday: leg.weekday, time: leg.time, n: leg.n, a: leg.a });
         }
       }
     }
@@ -426,6 +439,14 @@ export async function findRecurringSpotConflicts(opts: {
     return n ? `${n} · ${label}` : label;
   });
   for (const f of future) f.studentName = (f.studentId && names.get(f.studentId)) || 'Alumno';
-  return { hard: hardNamed, future };
+  const hardSlots: HardSpotConflict[] = hardSlotsRaw.map((r) => ({
+    studentId: r.studentId,
+    studentName: (r.studentId && names.get(r.studentId)) || 'Alumno',
+    weekday: r.weekday,
+    startTime: r.time,
+    intervalWeeks: r.n ?? 1,
+    intervalAnchor: r.a,
+  }));
+  return { hard: hardNamed, future, hardSlots };
 }
 

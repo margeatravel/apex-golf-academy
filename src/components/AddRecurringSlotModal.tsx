@@ -15,9 +15,9 @@ import { StartsOnField, startsOnShortLabel } from '@/components/recurring/Starts
 import { EndsOnField } from '@/components/recurring/EndsOnField';
 import { getCancunToday } from '@/lib/cancunDate';
 import { fetchPackageMemberOptions, firstNameOf, type PackageMemberOption } from '@/lib/sharedPackageMembers';
-import { findRecurringSpotConflicts, formatShortDate, addDaysISO, type FutureSpotConflict } from '@/lib/pendingRecurringMove';
+import { findRecurringSpotConflicts, formatShortDate, addDaysISO, fmtTime12h, type FutureSpotConflict, type HardSpotConflict } from '@/lib/pendingRecurringMove';
 import { CadenceSelect } from '@/components/recurring/CadenceSelect';
-import { mondayOf, firstWeekdayOnOrAfter } from '@/lib/recurringCadence';
+import { mondayOf, firstWeekdayOnOrAfter, coincidenceWeeks } from '@/lib/recurringCadence';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -74,6 +74,15 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
   // as TEMPORARY and ends on the day the paused slot resumes.
   const [confirmFuture, setConfirmFuture] = useState<{ weekday: number; future: FutureSpotConflict[] }[] | null>(null);
   const [pendingEndsOn, setPendingEndsOn] = useState<Map<number, string | null> | null>(null);
+  // Interleaved spot waiting for confirmation: no phase is fully free, but
+  // every blocker is itself periodic, so the two cadences only collide
+  // every lcm(n1, n2) weeks and the generator skips those weeks for the
+  // new spot. Carries the paused-slot checks too, so a confirm here can
+  // chain into the paused-slot dialog.
+  const [confirmInterleave, setConfirmInterleave] = useState<{
+    entries: { weekday: number; firstDate: string; anchor: string; blockers: HardSpotConflict[] }[];
+    futureChecks: { weekday: number; future: FutureSpotConflict[] }[];
+  } | null>(null);
 
   // Reset on open
   useEffect(() => {
@@ -198,6 +207,7 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
         endsOnMap = new Map();
         phases = new Map();
         const futureChecks: { weekday: number; future: FutureSpotConflict[] }[] = [];
+        const interleaveEntries: { weekday: number; firstDate: string; anchor: string; blockers: HardSpotConflict[] }[] = [];
         const baseDate = future ? startsOn : today;
         for (const weekday of selectedDays) {
           // Weekly: one phase. Every N weeks: try each of the N phases from
@@ -228,13 +238,31 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
           }
           if (!res || !chosen) res = firstRes!;
           if (!chosen) {
-            toast({
-              title: 'Horario ocupado',
-              description: `Ya hay un alumno en ${res.hard[0]}.`,
-              variant: 'destructive',
-            });
-            setSaving(false);
-            return;
+            // No fully-free phase. Interleave is possible when the new spot
+            // AND every blocker are periodic (every 2+ weeks): the cadences
+            // only collide every lcm(n1, n2) weeks, and the generator skips
+            // those weeks for the new spot instead of double-booking. A
+            // weekly spot (new or blocking) collides every week, so the
+            // new spot would never get a class — that stays a hard block.
+            const blockers = firstRes?.hardSlots ?? [];
+            const canInterleave =
+              intervalWeeks > 1 &&
+              blockers.length > 0 &&
+              blockers.every((b) => (b.intervalWeeks ?? 1) > 1);
+            if (!canInterleave) {
+              toast({
+                title: 'Horario ocupado',
+                description: `Ya hay un alumno en ${res.hard[0]}.`,
+                variant: 'destructive',
+              });
+              setSaving(false);
+              return;
+            }
+            // Earliest phase: the interleave starts from the chosen start
+            // date and the generator skips the collision weeks.
+            const phase0 = { firstDate: firstCandidate, anchor: mondayOf(firstCandidate) };
+            chosen = phase0;
+            interleaveEntries.push({ weekday, firstDate: phase0.firstDate, anchor: phase0.anchor, blockers });
           }
           phases.set(weekday, chosen);
           // User-picked end date caps the spot: a paused slot resuming on
@@ -245,6 +273,13 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
             : res.future;
           endsOnMap.set(weekday, relevantFuture[0]?.resumesOn ?? null);
           if (relevantFuture.length > 0) futureChecks.push({ weekday, future: relevantFuture });
+        }
+        if (interleaveEntries.length > 0) {
+          setPendingEndsOn(endsOnMap);
+          setPendingPhases(phases);
+          setConfirmInterleave({ entries: interleaveEntries, futureChecks });
+          setSaving(false);
+          return;
         }
         if (futureChecks.length > 0) {
           setPendingEndsOn(endsOnMap);
@@ -561,7 +596,7 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
           <CadenceSelect value={intervalWeeks} onChange={setIntervalWeeks} />
           {intervalWeeks > 1 && (
             <p className="text-[11px] text-ivory/50 -mt-2">
-              Si la semana de inicio está ocupada por otro alumno cada {intervalWeeks} semanas, se intercala automáticamente en la siguiente semana libre.
+              Si la semana de inicio está ocupada por otro alumno cada {intervalWeeks} semanas, se intercala automáticamente en la siguiente semana libre. Si no hay semana libre, puedes intercalarlo con el otro alumno: en las semanas que coinciden, la clase es del otro alumno.
             </p>
           )}
 
@@ -619,6 +654,45 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
             }}
           >
             Agendar temporal
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    <AlertDialog open={!!confirmInterleave} onOpenChange={(o) => { if (!o) { setConfirmInterleave(null); setPendingEndsOn(null); setPendingPhases(null); } }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Intercalar horarios</AlertDialogTitle>
+          <AlertDialogDescription>
+            {(confirmInterleave?.entries ?? []).flatMap((e) =>
+              e.blockers.map((b) => (
+                <span key={`${e.weekday}-${b.studentId ?? b.studentName}`} className="mb-2 block">
+                  {b.studentName} tiene este horario cada {b.intervalWeeks} semanas
+                  ({WEEKDAYS.find((d) => d.value === b.weekday)?.full} {fmtTime12h(b.startTime)}).
+                  Si lo agendas cada {intervalWeeks} semanas, coinciden 1 de cada{' '}
+                  {coincidenceWeeks(intervalWeeks, b.intervalWeeks)} semanas: esas semanas la clase es de{' '}
+                  {b.studentName} y este alumno no tiene clase (no se descuenta de su paquete).
+                </span>
+              )),
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              const c = confirmInterleave;
+              const endsOn = pendingEndsOn;
+              const ph = pendingPhases;
+              setConfirmInterleave(null);
+              if (c && c.futureChecks.length > 0) {
+                // Paused slot also in the way: confirm the temporary end next.
+                setConfirmFuture(c.futureChecks);
+              } else {
+                handleSave(endsOn, ph);
+              }
+            }}
+          >
+            Agendar intercalado
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
