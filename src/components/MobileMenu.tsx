@@ -29,7 +29,7 @@ interface MobileMenuProps {
 export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
-  const { user, profile: realProfile, effectivePlan, role, hasPermission, setPreviewTier, clearPreview, effectiveIsAdmin } = useAuth();
+  const { user, profile: realProfile, effectivePlan, role, hasPermission, setPreviewTier, clearPreview, effectiveIsAdmin, refreshProfile } = useAuth();
   const { isDemoMode } = useDemoMode();
   const profile = isDemoMode
     ? { ...(realProfile || {}), full_name: demoCoachProfile.full_name, email: demoCoachProfile.email, photo_url: demoCoachProfile.photo_url }
@@ -226,6 +226,9 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
       toast.error(error.message);
       return;
     }
+    // Refresh the cached profile before navigating: StudentOnboarding bounces
+    // back to '/' while the cache still says onboarding_completed=true.
+    await refreshProfile();
     navigate('/onboarding');
   };
 
