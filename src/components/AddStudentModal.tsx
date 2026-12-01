@@ -294,11 +294,11 @@ export function AddStudentModal({ open, onOpenChange, onStudentCreated }: AddStu
     }
   };
 
-  const inputStyle = "bg-white/5 border-white/10 text-[#F5F0E8] placeholder:text-[#F5F0E8]/30";
+  const inputStyle = "bg-white/5 border-white/10 text-[#F5F0E8] placeholder:text-[#F5F0E8]/30 rounded-xl focus-visible:ring-[#F0C040] focus-visible:border-[#F0C040]/60";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">Add Student</DialogTitle>
         </DialogHeader>
@@ -337,7 +337,7 @@ export function AddStudentModal({ open, onOpenChange, onStudentCreated }: AddStu
                   onClick={() => setIntakeType(opt.val)}
                   className={`flex flex-col items-center gap-1 py-3 px-2 rounded-lg border text-xs font-medium transition-all ${
                     intakeType === opt.val
-                      ? 'border-[#4a7c59] bg-[#4a7c59]/20 text-[#F5F0E8]'
+                      ? 'border-[#F0C040]/70 bg-[#F0C040]/10 text-[#F5F0E8] ring-1 ring-[#F0C040]/50'
                       : 'border-white/10 bg-white/5 text-[#F5F0E8]/60 hover:bg-white/10'
                   }`}
                 >
@@ -368,7 +368,7 @@ export function AddStudentModal({ open, onOpenChange, onStudentCreated }: AddStu
                         {classDate ? format(parse(classDate, 'yyyy-MM-dd', new Date()), 'PPP') : 'Pick a date'}
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0 bg-[#0d1f18] border-white/10" align="start">
+                    <PopoverContent className="w-auto p-0 bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl" align="start">
                       <Calendar
                         mode="single"
                         selected={classDate ? parse(classDate, 'yyyy-MM-dd', new Date()) : undefined}
@@ -402,7 +402,7 @@ export function AddStudentModal({ open, onOpenChange, onStudentCreated }: AddStu
                     <SelectTrigger className={inputStyle + " text-xs"}>
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="bg-[#0d1f18] border-white/10">
+                    <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                       {LESSON_TYPES.map(t => (
                         <SelectItem key={t} value={t} className="text-[#F5F0E8]">{t}</SelectItem>
                       ))}
@@ -435,7 +435,7 @@ export function AddStudentModal({ open, onOpenChange, onStudentCreated }: AddStu
                     <SelectTrigger className={inputStyle + " text-xs"}>
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="bg-[#0d1f18] border-white/10">
+                    <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                       {PACKAGE_SIZES.map(p => (
                         <SelectItem key={p.value} value={p.value} className="text-[#F5F0E8]">{p.label}</SelectItem>
                       ))}
@@ -463,7 +463,7 @@ export function AddStudentModal({ open, onOpenChange, onStudentCreated }: AddStu
                         {paymentDate ? format(parse(paymentDate, 'yyyy-MM-dd', new Date()), 'PPP') : 'Pick a date'}
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0 bg-[#0d1f18] border-white/10" align="start">
+                    <PopoverContent className="w-auto p-0 bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl" align="start">
                       <Calendar
                         mode="single"
                         selected={paymentDate ? parse(paymentDate, 'yyyy-MM-dd', new Date()) : undefined}
@@ -507,7 +507,7 @@ export function AddStudentModal({ open, onOpenChange, onStudentCreated }: AddStu
           <Button
             onClick={handleSave}
             disabled={saving || !name.trim()}
-            className="w-full bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
+            className="w-full bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#1a1405] rounded-full font-semibold"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
             {saving ? 'Saving...' : 'Add Student'}

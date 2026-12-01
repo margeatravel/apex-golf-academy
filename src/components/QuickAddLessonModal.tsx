@@ -292,14 +292,14 @@ export function QuickAddLessonModal({ open, onOpenChange }: QuickAddLessonModalP
   };
 
   const modeButtons: { mode: PaymentMode; label: string; emoji: string; color: string; border: string }[] = [
-    { mode: 'paid', label: 'Paid', emoji: '✅', color: 'rgba(74,124,89,0.3)', border: '#4a7c59' },
+    { mode: 'paid', label: 'Paid', emoji: '✅', color: 'rgba(240,192,64,0.18)', border: '#F0C040' },
     { mode: 'partial', label: 'Partial', emoji: '🔶', color: 'rgba(234,179,8,0.2)', border: '#eab308' },
     { mode: 'pending', label: 'Pending', emoji: '⏳', color: 'rgba(239,68,68,0.2)', border: '#ef4444' },
   ];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md">
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">Add Lesson</DialogTitle>
         </DialogHeader>
@@ -321,8 +321,8 @@ export function QuickAddLessonModal({ open, onOpenChange }: QuickAddLessonModalP
                   onClick={() => { setLessonMode('package'); setSelectedPackageId('none'); }}
                   className="flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold transition-all"
                   style={{
-                    background: lessonMode === 'package' ? 'rgba(74,124,89,0.25)' : 'rgba(255,255,255,0.05)',
-                    border: lessonMode === 'package' ? '2px solid #4a7c59' : '2px solid rgba(255,255,255,0.1)',
+                    background: lessonMode === 'package' ? 'rgba(240,192,64,0.12)' : 'rgba(255,255,255,0.05)',
+                    border: lessonMode === 'package' ? '2px solid #F0C040' : '2px solid rgba(255,255,255,0.1)',
                     color: lessonMode === 'package' ? '#F5F0E8' : 'rgba(245,240,232,0.5)',
                   }}
                 >
@@ -356,7 +356,7 @@ export function QuickAddLessonModal({ open, onOpenChange }: QuickAddLessonModalP
                     <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]">
                       <SelectValue placeholder="Choose a package" />
                     </SelectTrigger>
-                    <SelectContent className="bg-[#0d1f18] border-white/10">
+                    <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                       <SelectItem value="none" className="text-[#F5F0E8]">
                         {activePackages[0]
                           ? `Auto — ${activePackages[0].package_name || `${activePackages[0].package_size} lessons`} (${activePackages[0].classes_remaining} left)`
@@ -375,7 +375,7 @@ export function QuickAddLessonModal({ open, onOpenChange }: QuickAddLessonModalP
                     if (!sel) return null;
                     return (
                       <div className="space-y-1 mt-1">
-                        <p className="text-[10px] text-[#4a7c59]">
+                        <p className="text-[10px] text-[#F0C040]">
                           1 lesson will be deducted from this package upon saving
                         </p>
                         {sel._isShared && sel._memberNames?.length > 0 && (
@@ -408,7 +408,7 @@ export function QuickAddLessonModal({ open, onOpenChange }: QuickAddLessonModalP
                   {date ? format(date, 'PPP') : 'Select date'}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-auto p-0 bg-[#0d1f18] border-white/10" align="start">
+              <PopoverContent className="w-auto p-0 bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl" align="start">
                 <Calendar mode="single" selected={date} onSelect={setDate} initialFocus className="p-3 pointer-events-auto" />
               </PopoverContent>
             </Popover>
@@ -443,7 +443,7 @@ export function QuickAddLessonModal({ open, onOpenChange }: QuickAddLessonModalP
                     <SelectTrigger className="w-[100px] bg-white/5 border-white/10 text-[#F5F0E8]">
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="bg-[#0d1f18] border-white/10">
+                    <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                       <SelectItem value="MXN" className="text-[#F5F0E8]">MXN</SelectItem>
                       <SelectItem value="USD" className="text-[#F5F0E8]">USD</SelectItem>
                     </SelectContent>
@@ -503,7 +503,7 @@ export function QuickAddLessonModal({ open, onOpenChange }: QuickAddLessonModalP
                         {paymentDate ? format(paymentDate, 'PPP') : 'Select date'}
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0 bg-[#0d1f18] border-white/10" align="start">
+                    <PopoverContent className="w-auto p-0 bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl" align="start">
                       <Calendar mode="single" selected={paymentDate} onSelect={setPaymentDate} initialFocus className="p-3 pointer-events-auto" />
                     </PopoverContent>
                   </Popover>
@@ -530,7 +530,7 @@ export function QuickAddLessonModal({ open, onOpenChange }: QuickAddLessonModalP
               onClick={() => fileInputRef.current?.click()}
               className={cn(
                 'border-2 border-dashed rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-all min-h-[80px]',
-                isDragging ? 'border-[#4a7c59] bg-[#4a7c59]/10' : 'border-white/15 hover:border-white/30 bg-white/5'
+                isDragging ? 'border-[#F0C040] bg-[#F0C040]/10' : 'border-white/15 hover:border-white/30 bg-white/5'
               )}
             >
               <Upload className="h-5 w-5 mb-1" style={{ color: '#E8D5B0', opacity: 0.5 }} />
@@ -573,7 +573,7 @@ export function QuickAddLessonModal({ open, onOpenChange }: QuickAddLessonModalP
 
           {/* Save */}
           <Button onClick={handleSave} disabled={saving || !studentId || !date}
-            className="w-full bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]">
+            className="w-full bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#1a1405] rounded-full font-semibold">
             {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
             {saving ? 'Saving...' : 'Create Lesson'}
           </Button>

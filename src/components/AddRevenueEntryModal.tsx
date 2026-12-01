@@ -292,7 +292,7 @@ export function AddRevenueEntryModal({ open, onOpenChange, onAdded, defaultDate 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">Add income</DialogTitle>
           </DialogHeader>
@@ -423,7 +423,7 @@ export function AddRevenueEntryModal({ open, onOpenChange, onAdded, defaultDate 
                       <Label className="text-[#F5F0E8]/70 text-sm">Type</Label>
                       <Select value={lessonType} onValueChange={(v) => setLessonType(v as any)}>
                         <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]"><SelectValue /></SelectTrigger>
-                        <SelectContent className="bg-[#0d1f18] border-white/10">
+                        <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                           {LESSON_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
                         </SelectContent>
                       </Select>
@@ -436,7 +436,7 @@ export function AddRevenueEntryModal({ open, onOpenChange, onAdded, defaultDate 
                       <Label className="text-[#F5F0E8]/70 text-sm">Status</Label>
                       <Select value={lessonStatus} onValueChange={(v) => { setLessonStatus(v as any); setLessonStatusTouched(true); }}>
                         <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]"><SelectValue /></SelectTrigger>
-                        <SelectContent className="bg-[#0d1f18] border-white/10">
+                        <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                           <SelectItem value="scheduled">Scheduled</SelectItem>
                           <SelectItem value="completed">Completed</SelectItem>
                         </SelectContent>
@@ -451,7 +451,7 @@ export function AddRevenueEntryModal({ open, onOpenChange, onAdded, defaultDate 
                       <Label className="text-[#F5F0E8]/70 text-sm">Payment method</Label>
                       <Select value={lessonPaymentMethod} onValueChange={setLessonPaymentMethod}>
                         <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]"><SelectValue /></SelectTrigger>
-                        <SelectContent className="bg-[#0d1f18] border-white/10">
+                        <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                           {PAYMENT_METHODS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
                         </SelectContent>
                       </Select>
@@ -466,7 +466,7 @@ export function AddRevenueEntryModal({ open, onOpenChange, onAdded, defaultDate 
                         <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]">
                           <SelectValue placeholder={studentId ? 'None' : 'Pick a student first'} />
                         </SelectTrigger>
-                        <SelectContent className="bg-[#0d1f18] border-white/10">
+                        <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                           <SelectItem value="none">None (standalone lesson)</SelectItem>
                           {studentPackages.map((p: any) => (
                             <SelectItem key={p.id} value={p.id}>
@@ -551,7 +551,7 @@ export function AddRevenueEntryModal({ open, onOpenChange, onAdded, defaultDate 
                         <Label className="text-[#F5F0E8]/70 text-sm">Method</Label>
                         <Select value={pkgMethod} onValueChange={setPkgMethod}>
                           <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]"><SelectValue /></SelectTrigger>
-                          <SelectContent className="bg-[#0d1f18] border-white/10">
+                          <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                             {PAYMENT_METHODS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
                           </SelectContent>
                         </Select>
@@ -584,7 +584,7 @@ export function AddRevenueEntryModal({ open, onOpenChange, onAdded, defaultDate 
                     <Label className="text-[#F5F0E8]/70 text-sm">Method</Label>
                     <Select value={otherMethod} onValueChange={setOtherMethod}>
                       <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]"><SelectValue /></SelectTrigger>
-                      <SelectContent className="bg-[#0d1f18] border-white/10">
+                      <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                         {PAYMENT_METHODS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
                       </SelectContent>
                     </Select>
@@ -593,7 +593,7 @@ export function AddRevenueEntryModal({ open, onOpenChange, onAdded, defaultDate 
                     <Label className="text-[#F5F0E8]/70 text-sm">Concept</Label>
                     <Select value={otherConcept} onValueChange={setOtherConcept}>
                       <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]"><SelectValue /></SelectTrigger>
-                      <SelectContent className="bg-[#0d1f18] border-white/10">
+                      <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                         {CONCEPTS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                       </SelectContent>
                     </Select>

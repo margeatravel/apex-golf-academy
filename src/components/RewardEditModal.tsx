@@ -83,7 +83,7 @@ export function RewardEditModal({ open, onOpenChange, reward, onSaved }: Props) 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#1a2b1a] border-white/10 text-ivory max-w-md">
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="font-heading">{reward?.id ? 'Edit reward' : 'New reward'}</DialogTitle>
         </DialogHeader>

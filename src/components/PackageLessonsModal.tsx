@@ -473,7 +473,7 @@ export function PackageLessonsModal({ open, onOpenChange, pkg, studentId, onChan
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md overflow-hidden">
+      <DialogContent className="max-w-md overflow-hidden">
         <div ref={captureRef} className="min-w-0 overflow-hidden">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold flex items-center gap-2">

@@ -319,11 +319,11 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
     } finally { setUploading(false); }
   };
 
-  const inputStyle = "bg-white/5 border-white/10 text-[#F5F0E8] placeholder:text-[#F5F0E8]/30";
+  const inputStyle = "bg-white/5 border-white/10 text-[#F5F0E8] placeholder:text-[#F5F0E8]/30 rounded-xl focus-visible:ring-[#F0C040] focus-visible:border-[#F0C040]/60";
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) resetForm(); onOpenChange(v); }}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">{t('admin.uploadVideo')}</DialogTitle>
         </DialogHeader>
@@ -343,11 +343,11 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
                   onClick={() => { setVideoType(vt.key); if (vt.key === 'profile') setLessonId(''); if (vt.key === 'lesson') setVideoDate(undefined); }}
                   className="flex flex-col items-center gap-1.5 py-3 rounded-xl transition-all"
                   style={{
-                    background: videoType === vt.key ? 'rgba(74,124,89,0.3)' : 'rgba(255,255,255,0.05)',
-                    border: videoType === vt.key ? '2px solid #4a7c59' : '1px solid rgba(255,255,255,0.1)',
+                    background: videoType === vt.key ? 'rgba(240,192,64,0.12)' : 'rgba(255,255,255,0.05)',
+                    border: videoType === vt.key ? '2px solid rgba(240,192,64,0.7)' : '1px solid rgba(255,255,255,0.1)',
                   }}
                 >
-                  <vt.icon className="h-5 w-5" style={{ color: videoType === vt.key ? '#4a7c59' : '#F5F0E8', opacity: videoType === vt.key ? 1 : 0.5 }} />
+                  <vt.icon className="h-5 w-5" style={{ color: videoType === vt.key ? '#F0C040' : '#F5F0E8', opacity: videoType === vt.key ? 1 : 0.5 }} />
                   <span className="text-sm font-medium" style={{ color: '#F5F0E8' }}>{vt.label}</span>
                   <span className="text-[10px]" style={{ color: '#F5F0E8', opacity: 0.5 }}>{vt.desc}</span>
                 </button>
@@ -382,7 +382,7 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
                 <SelectTrigger className={inputStyle}>
                   <SelectValue placeholder={t('admin.selectLesson')} />
                 </SelectTrigger>
-                <SelectContent className="bg-[#0d1f18] border-white/10">
+                <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                   {lessons.map((l: any) => (
                     <SelectItem key={l.id} value={l.id} className="text-[#F5F0E8]">
                       <span className={isTodayInCancun(l.lesson_date) ? TODAY_LESSON_TEXT_CLASS : undefined}>
@@ -399,7 +399,7 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
           <div className="space-y-1.5">
             <Label className="text-[#F5F0E8]/70 text-sm">{t('admin.file')} *</Label>
             <div
-              className="rounded-md px-3 py-2.5 flex items-center gap-3 cursor-pointer border border-white/10 bg-white/5 hover:bg-white/10 transition-colors"
+              className="rounded-xl px-3 py-2.5 flex items-center gap-3 cursor-pointer border border-white/10 bg-white/5 hover:bg-white/10 transition-colors"
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload className="h-4 w-4 text-[#F5F0E8]/50 shrink-0" />
@@ -434,14 +434,14 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
             <Popover>
               <PopoverTrigger asChild>
                 <Button variant="outline" size="sm" className={cn(
-                  'w-full justify-start text-left bg-white/5 border-white/10 hover:bg-white/10 text-[#F5F0E8] h-9',
+                  'w-full justify-start text-left bg-white/5 border-white/10 hover:bg-white/10 text-[#F5F0E8] h-9 rounded-xl focus-visible:ring-[#F0C040]',
                   !videoDate && 'text-[#F5F0E8]/40'
                 )}>
                   <CalendarIcon className="mr-2 h-3.5 w-3.5" />
                   {videoDate ? format(videoDate, 'MMM dd, yyyy') : t('admin.pickDate')}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-auto p-0 bg-[#0d1f18] border-white/10" align="start">
+              <PopoverContent className="w-auto p-0 bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl" align="start">
                 <CalendarComponent
                   mode="single"
                   selected={videoDate}
@@ -477,7 +477,7 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
           <Button
             onClick={handleUpload}
             disabled={uploading || files.length === 0 || !selectedStudentId}
-            className="w-full bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
+            className="w-full bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#1a1405] rounded-full font-semibold"
           >
             {uploading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Upload className="h-4 w-4 mr-2" />}
             {uploading

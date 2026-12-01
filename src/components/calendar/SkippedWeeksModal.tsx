@@ -110,7 +110,7 @@ export function SkippedWeeksModal({ open, onOpenChange }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl bg-[#0d1f18] border-white/10 text-[#F5F0E8]">
+      <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle className="font-heading text-[#F5F0E8]">
             Skipped Weeks {totalCount > 0 && <span className="text-sm text-[#F5F0E8]/60 ml-2">({totalCount})</span>}
@@ -123,7 +123,7 @@ export function SkippedWeeksModal({ open, onOpenChange }: Props) {
             <SelectTrigger className="h-8 w-[240px] bg-white/5 border-white/10 text-[#F5F0E8] text-xs">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="bg-[#0d1f18] border-white/10 text-[#F5F0E8]">
+            <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl text-[#F5F0E8]">
               <SelectItem value="all">Todos</SelectItem>
               {students.map((s) => (
                 <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>

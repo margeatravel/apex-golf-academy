@@ -213,14 +213,14 @@ export function AddPackageModal({ open, onOpenChange, onPackageAdded, preselecte
   const targetStudentId = preselectedStudentId || studentId;
 
   const modeButtons: { mode: PaymentMode; label: string; emoji: string; color: string; border: string }[] = [
-    { mode: 'paid', label: 'Paid', emoji: '✅', color: 'rgba(74,124,89,0.3)', border: '#4a7c59' },
+    { mode: 'paid', label: 'Paid', emoji: '✅', color: 'rgba(240,192,64,0.18)', border: '#F0C040' },
     { mode: 'partial', label: 'Partial payment', emoji: '🔶', color: 'rgba(234,179,8,0.2)', border: '#eab308' },
     { mode: 'pending', label: 'Unpaid', emoji: '⏳', color: 'rgba(239,68,68,0.2)', border: '#ef4444' },
   ];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md">
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">Create Package</DialogTitle>
         </DialogHeader>
@@ -253,12 +253,12 @@ export function AddPackageModal({ open, onOpenChange, onPackageAdded, preselecte
                   onClick={() => setNumLessons(size)}
                   className="relative flex flex-col items-center py-3 rounded-xl text-center transition-all"
                   style={{
-                    background: numLessons === size ? 'rgba(74,124,89,0.3)' : 'rgba(255,255,255,0.05)',
-                    border: numLessons === size ? '2px solid #4a7c59' : '1px solid rgba(255,255,255,0.1)',
+                    background: numLessons === size ? 'rgba(240,192,64,0.12)' : 'rgba(255,255,255,0.05)',
+                    border: numLessons === size ? '2px solid #F0C040' : '1px solid rgba(255,255,255,0.1)',
                   }}
                 >
                   {numLessons === size && (
-                    <div className="absolute top-1 right-1 h-4 w-4 rounded-full flex items-center justify-center" style={{ background: '#4a7c59' }}>
+                    <div className="absolute top-1 right-1 h-4 w-4 rounded-full flex items-center justify-center" style={{ background: '#F0C040' }}>
                       <Check className="h-2.5 w-2.5" style={{ color: '#F5F0E8' }} />
                     </div>
                   )}
@@ -360,7 +360,7 @@ export function AddPackageModal({ open, onOpenChange, onPackageAdded, preselecte
                     {paymentDate ? format(paymentDate, 'PPP') : 'Select date'}
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-auto p-0 bg-[#0d1f18] border-white/10" align="start">
+                <PopoverContent className="w-auto p-0 bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl" align="start">
                   <Calendar mode="single" selected={paymentDate} onSelect={setPaymentDate} initialFocus className="p-3 pointer-events-auto" />
                 </PopoverContent>
               </Popover>
@@ -375,7 +375,7 @@ export function AddPackageModal({ open, onOpenChange, onPackageAdded, preselecte
                 <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent className="bg-[#0d1f18] border-white/10">
+                <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                   {['Cash', 'Transfer', 'Card', 'Other'].map(m => (
                     <SelectItem key={m} value={m} className="text-[#F5F0E8]">{m}</SelectItem>
                   ))}
@@ -416,7 +416,7 @@ export function AddPackageModal({ open, onOpenChange, onPackageAdded, preselecte
           <Button
             onClick={handleSave}
             disabled={saving || !targetStudentId || !price || priceNum <= 0}
-            className="w-full bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
+            className="w-full bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#1a1405] rounded-full font-semibold"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
             {saving ? 'Saving...' : `Create ${numLessons}-Lesson Package`}

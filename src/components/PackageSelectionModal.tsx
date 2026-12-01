@@ -117,7 +117,7 @@ export function PackageSelectionModal({ open, onOpenChange }: PackageSelectionMo
   if (open && !hasLinkedCoach) {
     return (
       <Dialog open={open} onOpenChange={handleClose}>
-        <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md p-0 overflow-hidden">
+        <DialogContent className="max-w-md p-0 overflow-hidden">
           <DialogHeader className="px-6 pt-6 pb-2">
             <div className="flex items-center justify-center gap-2">
               <DialogTitle className="text-[#F5F0E8] text-xl font-semibold text-center">
@@ -143,7 +143,7 @@ export function PackageSelectionModal({ open, onOpenChange }: PackageSelectionMo
     const savings = (INDIVIDUAL_LESSON_PRICE * selectedPkg.lessons) - effectivePackagePrice;
     return (
       <Dialog open={open} onOpenChange={handleClose}>
-        <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md p-0 overflow-hidden">
+        <DialogContent className="max-w-md p-0 overflow-hidden">
           <DialogHeader className="px-6 pt-6 pb-3">
             <button
               onClick={() => setSelectedPkg(null)}
@@ -250,7 +250,7 @@ export function PackageSelectionModal({ open, onOpenChange }: PackageSelectionMo
   // ── Package selection view ──
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-lg p-0 overflow-hidden">
+      <DialogContent className="max-w-lg p-0 overflow-hidden">
         <DialogHeader className="px-6 pt-6 pb-2">
           <DialogTitle className="text-[#F5F0E8] text-xl font-semibold text-center">
             {t('packages.chooseYourPackage')}

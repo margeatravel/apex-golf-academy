@@ -57,7 +57,7 @@ export function MonthlyStreakModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md">
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold flex items-center gap-2">
             <Flame className="h-5 w-5 text-orange-400" />

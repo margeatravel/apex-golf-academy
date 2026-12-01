@@ -175,7 +175,7 @@ export function VideoDetailModal({ videoId, isOpen, onClose, isCoach, onFeedback
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto glass-card border-white/15 bg-[#0d1f18]/95 backdrop-blur-xl">
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="h-8 w-8 animate-spin text-green-accent" />

@@ -1502,18 +1502,17 @@ export default function StudentDashboard() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => !buyingLesson && setIndividualLessonModalOpen(false)}>
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
           <div
-            className="relative w-full max-w-sm rounded-2xl border border-white/10 p-6 shadow-2xl"
-            style={{ background: 'linear-gradient(145deg, #1a2e23, #0f1f17)' }}
+            className="relative w-full max-w-sm rounded-3xl border border-white/[0.08] bg-[rgba(8,14,11,0.92)] p-6 text-[#F5F0E8] shadow-[0_18px_50px_rgba(0,0,0,0.6),inset_0_0_0_1px_rgba(255,255,255,0.04)] backdrop-blur-xl"
             onClick={e => e.stopPropagation()}
           >
             <button
               onClick={() => !buyingLesson && setIndividualLessonModalOpen(false)}
-              className="absolute top-3 right-3 text-ivory/40 hover:text-ivory transition-colors text-lg"
+              className="absolute top-4 right-4 h-8 w-8 rounded-full border border-white/[0.12] bg-white/[0.08] text-[#F5F0E8]/70 flex items-center justify-center hover:bg-white/[0.14] hover:text-[#F5F0E8] transition-colors"
             >✕</button>
 
             <div className="text-center mb-5">
-              <div className="h-12 w-12 rounded-xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(74,124,89,0.2)' }}>
-                <GraduationCap className="h-6 w-6 text-green-accent" />
+              <div className="h-12 w-12 rounded-xl mx-auto mb-3 flex items-center justify-center" style={{ background: 'rgba(240,192,64,0.18)', border: '1px solid rgba(240,192,64,0.45)' }}>
+                <GraduationCap className="h-6 w-6 text-[#F0C040]" />
               </div>
               <h3 className="text-ivory font-heading font-semibold text-lg">
                 {individualQty === 1
@@ -1585,17 +1584,17 @@ export default function StudentDashboard() {
                   onClick={() => setIndividualQty((q) => Math.min(9, q + 1))}
                   disabled={individualQty >= 9 || buyingLesson}
                   className="h-9 w-9 rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-                  style={{ background: 'rgba(74,124,89,0.2)', border: '1px solid rgba(74,124,89,0.4)' }}
+                  style={{ background: 'rgba(240,192,64,0.18)', border: '1px solid rgba(240,192,64,0.45)' }}
                 >
-                  <Plus className="h-4 w-4 text-green-accent" />
+                  <Plus className="h-4 w-4 text-[#F0C040]" />
                 </button>
               </div>
             </div>
 
             <ul className="space-y-2 mb-5 text-xs text-ivory/60">
-              <li className="flex items-center gap-2"><CircleDot className="h-3 w-3 text-green-accent shrink-0" /> {individualQty > 1 ? t('dashboard.sixtyMinSessions') : t('dashboard.sixtyMinSession')}</li>
-              <li className="flex items-center gap-2"><CircleDot className="h-3 w-3 text-green-accent shrink-0" /> {t('dashboard.personalizedCoaching')}</li>
-              <li className="flex items-center gap-2"><CircleDot className="h-3 w-3 text-green-accent shrink-0" /> {t('dashboard.scheduleViaCalendly')}</li>
+              <li className="flex items-center gap-2"><CircleDot className="h-3 w-3 text-[#F0C040] shrink-0" /> {individualQty > 1 ? t('dashboard.sixtyMinSessions') : t('dashboard.sixtyMinSession')}</li>
+              <li className="flex items-center gap-2"><CircleDot className="h-3 w-3 text-[#F0C040] shrink-0" /> {t('dashboard.personalizedCoaching')}</li>
+              <li className="flex items-center gap-2"><CircleDot className="h-3 w-3 text-[#F0C040] shrink-0" /> {t('dashboard.scheduleViaCalendly')}</li>
             </ul>
 
             <PaymentMethodSelector

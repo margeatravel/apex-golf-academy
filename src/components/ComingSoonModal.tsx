@@ -10,7 +10,7 @@ interface Props {
 export function ComingSoonModal({ open, onOpenChange }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm bg-[#0d1f18]/95 border-white/10 text-center space-y-4">
+      <DialogContent className="max-w-sm text-center space-y-4">
         <div className="flex flex-col items-center gap-3 pt-2">
           <div
             className="h-14 w-14 rounded-2xl flex items-center justify-center"

@@ -70,7 +70,7 @@ export function AddPaymentModal({ open, onOpenChange, studentId, coachId, onPaym
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md">
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">Add Payment Manually</DialogTitle>
         </DialogHeader>
@@ -92,7 +92,7 @@ export function AddPaymentModal({ open, onOpenChange, studentId, coachId, onPaym
                   {date ? format(date, 'PPP') : 'Pick a date'}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-auto p-0 bg-[#0d1f18] border-white/10" align="start">
+              <PopoverContent className="w-auto p-0 bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl" align="start">
                 <Calendar
                   mode="single"
                   selected={date}
@@ -128,7 +128,7 @@ export function AddPaymentModal({ open, onOpenChange, studentId, coachId, onPaym
               <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent className="bg-[#0d1f18] border-white/10">
+              <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                 {PAYMENT_METHODS.map(m => (
                   <SelectItem key={m} value={m} className="text-[#F5F0E8]">{m}</SelectItem>
                 ))}
@@ -143,7 +143,7 @@ export function AddPaymentModal({ open, onOpenChange, studentId, coachId, onPaym
               <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent className="bg-[#0d1f18] border-white/10">
+              <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                 {CONCEPTS.map(c => (
                   <SelectItem key={c} value={c} className="text-[#F5F0E8]">{c}</SelectItem>
                 ))}

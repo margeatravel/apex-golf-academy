@@ -345,7 +345,7 @@ export function AdminAllRoundsView() {
 
       {/* Delete confirm */}
       <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
-        <AlertDialogContent className="glass-card border-white/10">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">Delete Round?</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">

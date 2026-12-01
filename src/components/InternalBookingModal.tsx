@@ -533,7 +533,7 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] max-w-2xl sm:h-auto sm:max-h-[90vh] sm:w-auto flex flex-col p-0 gap-0 overflow-hidden glass-card rounded-3xl sm:rounded-3xl"
+        className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] max-w-2xl sm:h-auto sm:max-h-[90vh] sm:w-auto flex flex-col p-0 gap-0 overflow-hidden rounded-3xl sm:rounded-3xl"
         style={{ paddingTop: 0, paddingBottom: 0 }}
       >
         <DialogHeader
@@ -646,7 +646,7 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
-                      className="bg-gold-accent text-black hover:bg-gold-accent/90"
+                      className="bg-gold-accent text-black hover:bg-gold-accent/90 rounded-full font-semibold"
                       onClick={() => { onOpenChange(false); navigate('/plans?tab=pricing'); }}
                     >
                       {t('misc.bookingViewPlans')}
@@ -776,7 +776,7 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
               </div>
               <div className="space-y-2">
                 <Button
-                  className="w-full bg-gold-accent text-black hover:bg-gold-accent/90"
+                  className="w-full bg-gold-accent text-black hover:bg-gold-accent/90 rounded-full font-semibold"
                   onClick={() => { onOpenChange(false); navigate('/plans?tab=pricing'); }}
                 >
                   {t('misc.bookingBuyPackage')}
@@ -1144,7 +1144,7 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
                 type="button"
                 onClick={handleRetryCheckout}
                 disabled={submitting}
-                className="w-full bg-gold-accent text-black hover:bg-gold-accent/90"
+                className="w-full bg-gold-accent text-black hover:bg-gold-accent/90 rounded-full font-semibold"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CreditCard className="h-4 w-4 mr-2" />}
                 {t('misc.bookingRetryPayment')}
@@ -1250,7 +1250,7 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
                     coachLabel: t('common.yourCoach'),
                   })
                 }
-                className="w-full border-gold-accent/40 text-gold-accent hover:bg-gold-accent/10 hover:text-gold-accent"
+                className="w-full border-gold-accent/40 text-gold-accent hover:bg-gold-accent/10 hover:text-gold-accent rounded-full"
               >
                 <CalendarPlus className="h-4 w-4 mr-2" />
                 {t('misc.bookingAddGoogle')}

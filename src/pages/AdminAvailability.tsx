@@ -605,7 +605,7 @@ export default function AdminAvailability() {
 
       {/* Add rule dialog */}
       <Dialog open={addRuleOpen} onOpenChange={setAddRuleOpen}>
-        <DialogContent className="glass-card max-w-md">
+        <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-ivory font-heading">Add weekly hours</DialogTitle>
             <DialogDescription className="text-ivory/60">
@@ -651,7 +651,7 @@ export default function AdminAvailability() {
 
       {/* Add block dialog */}
       <Dialog open={addBlockOpen} onOpenChange={setAddBlockOpen}>
-        <DialogContent className="glass-card max-w-md">
+        <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-ivory font-heading">Block a date</DialogTitle>
             <DialogDescription className="text-ivory/60">
@@ -713,7 +713,7 @@ export default function AdminAvailability() {
 
       {/* Affected students confirm (all-day block) */}
       <Dialog open={confirmBlockOpen} onOpenChange={(o) => { if (!busy) setConfirmBlockOpen(o); }}>
-        <DialogContent className="glass-card max-w-md">
+        <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-ivory font-heading">
               {selectedDates().length > 1
@@ -764,7 +764,7 @@ export default function AdminAvailability() {
       {/* Delete rule confirm */}
 
       <AlertDialog open={!!pendingDeleteRule} onOpenChange={(o) => !o && setPendingDeleteRule(null)}>
-        <AlertDialogContent className="glass-card">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">Remove this time block?</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">
@@ -782,7 +782,7 @@ export default function AdminAvailability() {
 
       {/* Delete block confirm */}
       <AlertDialog open={!!pendingDeleteBlock} onOpenChange={(o) => !o && setPendingDeleteBlock(null)}>
-        <AlertDialogContent className="glass-card">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-ivory">Remove this block?</AlertDialogTitle>
             <AlertDialogDescription className="text-ivory/60">

@@ -8,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { formatLessonDate } from '@/lib/formatLessonDateTime';
 import { FamilyTargetSelect } from '@/components/family/FamilyTargetSelect';
+import { MODAL_INPUT_CLASS } from '@/components/ui/modalStyles';
 
 interface Lesson {
   id: string;
@@ -107,7 +108,7 @@ export function MediaUploadModal({ open, onClose, studentId, coachId, lessons, o
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { reset(); onClose(); } }}>
-      <DialogContent className="glass-card border-white/15 max-w-md">
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="text-ivory">Upload Media</DialogTitle>
         </DialogHeader>
@@ -115,7 +116,7 @@ export function MediaUploadModal({ open, onClose, studentId, coachId, lessons, o
         <div className="space-y-4">
           {/* File picker area */}
           <div
-            className="border-2 border-dashed border-white/20 rounded-xl p-6 text-center cursor-pointer hover:border-green-accent/50 transition-colors"
+            className="border-2 border-dashed border-white/20 rounded-xl p-6 text-center cursor-pointer hover:border-[#F0C040]/50 transition-colors"
             onClick={() => fileInputRef.current?.click()}
           >
             <Upload className="h-8 w-8 text-ivory/40 mx-auto mb-2" />
@@ -159,7 +160,7 @@ export function MediaUploadModal({ open, onClose, studentId, coachId, lessons, o
             placeholder="Caption (optional)"
             value={title}
             onChange={e => setTitle(e.target.value)}
-            className="bg-white/5 border-white/15 text-ivory placeholder:text-ivory/30"
+            className={MODAL_INPUT_CLASS}
           />
 
           {/* Family destination — only when the student has linked family */}
@@ -172,10 +173,10 @@ export function MediaUploadModal({ open, onClose, studentId, coachId, lessons, o
           {/* Lesson link */}
           {!uploadingForFamily && (
           <Select value={lessonLink} onValueChange={setLessonLink}>
-            <SelectTrigger className="bg-white/5 border-white/15 text-ivory">
+            <SelectTrigger className="bg-white/5 border-white/10 text-ivory rounded-xl focus-visible:ring-[#F0C040]">
               <SelectValue placeholder="Link to a class..." />
             </SelectTrigger>
-            <SelectContent className="glass-card border-white/15">
+            <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
               <SelectItem value="general" className="text-ivory">General (no class)</SelectItem>
               {lessons.map(l => (
                 <SelectItem key={l.id} value={l.id} className="text-ivory">
@@ -189,7 +190,7 @@ export function MediaUploadModal({ open, onClose, studentId, coachId, lessons, o
           <Button
             onClick={handleUpload}
             disabled={files.length === 0 || uploading}
-            className="w-full bg-green-accent hover:bg-green-accent/90 text-ivory gap-2"
+            className="w-full bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#1a1405] rounded-full font-semibold gap-2"
           >
             {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
             {uploading ? 'Uploading...' : `Upload ${files.length} file${files.length !== 1 ? 's' : ''}`}

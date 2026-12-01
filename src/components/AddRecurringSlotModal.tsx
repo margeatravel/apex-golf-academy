@@ -460,7 +460,7 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
                     className={
                       'h-10 rounded-md text-xs font-medium border transition-colors ' +
                       (active
-                        ? 'bg-[#4a7c59] text-ivory border-[#4a7c59]'
+                        ? 'bg-[#F0C040] text-[#1a1405] border-[#F0C040]'
                         : 'bg-transparent text-ivory/70 border-ivory/20 hover:border-ivory/40')
                     }
                     aria-pressed={active}
@@ -619,8 +619,8 @@ export function AddRecurringSlotModal({ open, onOpenChange, studentId, packages 
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
-          <Button onClick={() => handleSave()} disabled={saving} className="bg-[#4a7c59] hover:bg-[#4a7c59]/80">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving} className="border-white/10 bg-white/5 text-[#F5F0E8] hover:bg-white/10 hover:text-[#F5F0E8] rounded-full">Cancel</Button>
+          <Button onClick={() => handleSave()} disabled={saving} className="bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#1a1405] rounded-full font-semibold">
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             Save {selectedDays.length > 1 ? `${selectedDays.length} spots` : 'spot'}
           </Button>

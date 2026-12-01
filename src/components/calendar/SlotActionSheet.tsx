@@ -89,7 +89,7 @@ export function SlotActionSheet(props: BaseProps) {
   if (!slot && emptyCell) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-sm">
+        <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="text-[#F5F0E8] text-base">
               {fmtNiceDate(emptyCell.date)}
@@ -137,7 +137,7 @@ export function SlotActionSheet(props: BaseProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-sm">
+      <DialogContent className="max-w-sm">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <span

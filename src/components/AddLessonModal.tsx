@@ -233,7 +233,7 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md">
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">Add Lesson</DialogTitle>
         </DialogHeader>
@@ -263,11 +263,11 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
                 onClick={() => setMode(m.key)}
                 className="flex flex-col items-center gap-1.5 py-3 rounded-xl transition-all"
                 style={{
-                  background: mode === m.key ? 'rgba(74,124,89,0.3)' : 'rgba(255,255,255,0.05)',
-                  border: mode === m.key ? '2px solid #4a7c59' : '1px solid rgba(255,255,255,0.1)',
+                  background: mode === m.key ? 'rgba(240,192,64,0.12)' : 'rgba(255,255,255,0.05)',
+                  border: mode === m.key ? '2px solid #F0C040' : '1px solid rgba(255,255,255,0.1)',
                 }}
               >
-                <m.icon className="h-5 w-5" style={{ color: mode === m.key ? '#4a7c59' : '#F5F0E8', opacity: mode === m.key ? 1 : 0.5 }} />
+                <m.icon className="h-5 w-5" style={{ color: mode === m.key ? '#F0C040' : '#F5F0E8', opacity: mode === m.key ? 1 : 0.5 }} />
                 <span className="text-sm font-medium" style={{ color: '#F5F0E8' }}>{m.label}</span>
                 <span className="text-[10px]" style={{ color: '#F5F0E8', opacity: 0.5 }}>{m.desc}</span>
               </button>
@@ -285,8 +285,8 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
                 }}
                   className="py-2.5 rounded-lg text-sm font-medium transition-all"
                   style={{
-                    background: bulkType === t ? 'rgba(74,124,89,0.3)' : 'rgba(255,255,255,0.05)',
-                    border: bulkType === t ? '2px solid #4a7c59' : '1px solid rgba(255,255,255,0.1)',
+                    background: bulkType === t ? 'rgba(240,192,64,0.12)' : 'rgba(255,255,255,0.05)',
+                    border: bulkType === t ? '2px solid #F0C040' : '1px solid rgba(255,255,255,0.1)',
                     color: '#F5F0E8',
                   }}
                 >{t}</button>
@@ -304,7 +304,7 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
                 <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]">
                   <SelectValue placeholder={t('ui.addLesson.autoOldest')} />
                 </SelectTrigger>
-                <SelectContent className="bg-[#0d1f18] border-white/10">
+                <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                   {/* "Auto" only makes sense when there are 2+ packages to pick between;
                       with a single package it looked like a duplicate of the real row. */}
                   {activePackages.length > 1 && (
@@ -362,7 +362,7 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
           )}
 
           <Button onClick={handleSave} disabled={saving || validCount === 0 || !effectiveStudentId}
-            className="w-full bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8] gap-2">
+            className="w-full bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#1a1405] rounded-full font-semibold gap-2">
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
             {saving
               ? 'Saving…'
@@ -418,8 +418,8 @@ export function PaymentBlock(props: {
             <button key={c} type="button" onClick={() => setCurrency(c)}
               className="text-[10px] px-2 py-0.5 rounded transition-colors"
               style={{
-                background: currency === c ? 'rgba(74,124,89,0.3)' : 'rgba(255,255,255,0.05)',
-                border: currency === c ? '1px solid #4a7c59' : '1px solid rgba(255,255,255,0.1)',
+                background: currency === c ? 'rgba(240,192,64,0.12)' : 'rgba(255,255,255,0.05)',
+                border: currency === c ? '1px solid #F0C040' : '1px solid rgba(255,255,255,0.1)',
                 color: '#F5F0E8',
               }}>{c}</button>
           ))}
@@ -438,8 +438,8 @@ export function PaymentBlock(props: {
           <button key={opt.key} type="button" onClick={() => setPaymentMode(opt.key)}
             className="py-2 rounded-lg text-xs font-medium transition-all"
             style={{
-              background: paymentMode === opt.key ? 'rgba(74,124,89,0.3)' : 'rgba(255,255,255,0.05)',
-              border: paymentMode === opt.key ? '2px solid #4a7c59' : '1px solid rgba(255,255,255,0.1)',
+              background: paymentMode === opt.key ? 'rgba(240,192,64,0.12)' : 'rgba(255,255,255,0.05)',
+              border: paymentMode === opt.key ? '2px solid #F0C040' : '1px solid rgba(255,255,255,0.1)',
               color: '#F5F0E8',
             }}>
             <div>{opt.label}</div>

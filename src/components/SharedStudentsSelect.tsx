@@ -76,7 +76,7 @@ export function SharedStudentsSelect({
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          className="w-[var(--radix-popover-trigger-width)] p-0 bg-[#0d1f18] border-white/10"
+          className="w-[var(--radix-popover-trigger-width)] p-0 bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl"
           align="start"
         >
           <div className="flex items-center gap-2 px-3 py-2 border-b border-white/10">

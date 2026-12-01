@@ -187,7 +187,7 @@ export function DrillsLinksList({ studentId, coachId, isCoach }: DrillsLinksList
 
       {/* Add Modal */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md">
+        <DialogContent className="max-w-md">
           <DialogHeader>
             <div className="flex justify-center -mt-2 mb-1">
               <ApexMark size="md" />
@@ -220,7 +220,7 @@ export function DrillsLinksList({ studentId, coachId, isCoach }: DrillsLinksList
                 <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent className="bg-[#0d1f18] border-white/10">
+                <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                   {CATEGORIES.map(c => (
                     <SelectItem key={c} value={c} className="text-[#F5F0E8]">{t(categoryLabelKeys[c])}</SelectItem>
                   ))}

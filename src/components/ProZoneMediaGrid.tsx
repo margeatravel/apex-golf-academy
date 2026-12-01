@@ -131,7 +131,7 @@ export function ProZoneMediaGrid({ items, onCompare, compareLabel }: Props) {
       </div>
 
       <Dialog open={!!lightbox} onOpenChange={(o) => !o && setLightbox(null)}>
-        <DialogContent className="max-w-4xl bg-black/95 border-white/10 p-2">
+        <DialogContent className="max-w-4xl p-2">
           {lightbox && (
             (() => {
               const gallery = galleryOf(lightbox);

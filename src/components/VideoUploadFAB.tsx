@@ -1017,7 +1017,7 @@ export function VideoUploadFAB() {
 
       {/* Upsell dialog for non–Pro Zone members */}
       <Dialog open={roundUpsellOpen} onOpenChange={setRoundUpsellOpen}>
-        <DialogContent className="w-[calc(100%-2rem)] sm:w-full max-w-sm p-6 glass-card">
+        <DialogContent className="w-[calc(100%-2rem)] sm:w-full max-w-sm p-6">
           <DialogHeader className="space-y-3">
             <div
               className="h-12 w-12 rounded-2xl flex items-center justify-center mx-auto"

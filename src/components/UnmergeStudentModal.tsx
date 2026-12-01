@@ -107,7 +107,7 @@ export function UnmergeStudentModal({
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) resetState(); onOpenChange(o); }}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-2xl max-h-[85vh] flex flex-col">
+      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold flex items-center gap-2">
             <User className="h-5 w-5 text-warning" />

@@ -335,7 +335,7 @@ export function EditPackageModal({ open, onOpenChange, pkg, onSaved }: EditPacka
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md">
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">Edit Package</DialogTitle>
         </DialogHeader>
@@ -404,7 +404,7 @@ export function EditPackageModal({ open, onOpenChange, pkg, onSaved }: EditPacka
                 <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8] text-sm">
                   <SelectValue placeholder="Pick primary contact" />
                 </SelectTrigger>
-                <SelectContent className="bg-[#0d1f18] border-white/10 text-[#F5F0E8] z-[60]">
+                <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl text-[#F5F0E8] z-[60]">
                   {memberIds.map((id) => (
                     <SelectItem key={id} value={id}>{studentLabel(id)}</SelectItem>
                   ))}

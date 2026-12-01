@@ -299,7 +299,7 @@ export function ManageCoursesModal({ open, onOpenChange, studentId }: ManageCour
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-2rem)] sm:w-full max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-6 bg-[#0d1f18]/95 backdrop-blur-xl border-white/10">
+      <DialogContent className="w-[calc(100%-2rem)] sm:w-full max-w-md max-h-[90vh] overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle className="text-ivory flex items-center gap-2 text-base sm:text-lg">
             <MapPin className="h-5 w-5 text-green-accent" />

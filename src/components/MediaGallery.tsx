@@ -90,7 +90,7 @@ export function MediaGallery({ items, emptyMessage = 'No media yet' }: MediaGall
 
       {/* Fullscreen viewer */}
       <Dialog open={!!viewItem} onOpenChange={(o) => { if (!o) setViewItem(null); }}>
-        <DialogContent className="max-w-4xl bg-black/95 border-white/10 p-0">
+        <DialogContent className="max-w-4xl p-0">
           {viewItem && (
             <div className="relative">
               {/* Close button */}

@@ -291,7 +291,7 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-[#0d1f18]/95 backdrop-blur-xl border-white/10 text-[#F5F0E8] max-w-md max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-[#F5F0E8] text-lg font-semibold flex items-center gap-2">
             <CalendarOff className="h-5 w-5 text-[#F0C040]" />

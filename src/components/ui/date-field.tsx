@@ -57,7 +57,7 @@ export function DateField({ value, onChange, min, max, placeholder, disabled, id
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="z-[200] w-auto p-0 rounded-xl border border-white/10 bg-[#0d1f18]/95 backdrop-blur-xl shadow-2xl"
+        className="z-[200] w-auto p-0 rounded-xl border border-white/10 bg-[rgba(8,14,11,0.95)] backdrop-blur-xl shadow-2xl"
       >
         <Calendar
           mode="single"

@@ -206,7 +206,7 @@ export function AddHighlightModal({ open, onClose, studentId, remainingSlots, on
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { reset(); onClose(); } }}>
-      <DialogContent className="glass-card border-white/15 max-w-md max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-ivory">{t('media.addHighlightTitle')}</DialogTitle>
           <DialogDescription className="text-ivory/60">
@@ -300,7 +300,7 @@ export function AddHighlightModal({ open, onClose, studentId, remainingSlots, on
             <SelectTrigger className="bg-white/5 border-white/15 text-ivory">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="glass-card border-white/15">
+            <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
               {CATEGORIES.map(c => (
                 <SelectItem key={c.value} value={c.value} className="text-ivory">{c.label}</SelectItem>
               ))}

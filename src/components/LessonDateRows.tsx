@@ -139,7 +139,7 @@ export function LessonDateRows({
                 {row.date ? format(row.date, 'MMM dd, yyyy') : 'Pick date'}
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-auto p-0 bg-[#0d1f18] border-white/10" align="start">
+            <PopoverContent className="w-auto p-0 bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl" align="start">
               <RowDateCalendar
                 selected={row.date}
                 onSelect={(d) => patch(row.id, { date: d })}
