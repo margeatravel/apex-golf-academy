@@ -66,6 +66,16 @@ const FREQUENCY_OPTIONS = [
   { value: 'several_weekly', key: 'q4d' },
 ];
 
+type PlanChoice = 'member' | 'scratch' | 'pro' | 'apex';
+
+/** Paywall plan picker: same 4 tiers as /plans (Familiar is parents-only, /plans only). */
+const PLAN_CHOICES: { value: PlanChoice; nameKey: string; descKey: string; noteKey?: string }[] = [
+  { value: 'member', nameKey: 'planFree', descKey: 'planFreeDesc' },
+  { value: 'scratch', nameKey: 'planScratch', descKey: 'planScratchDesc' },
+  { value: 'pro', nameKey: 'planPro', descKey: 'planProDesc', noteKey: 'planProNote' },
+  { value: 'apex', nameKey: 'planApex', descKey: 'planApexDesc' },
+];
+
 /** Public labels used by the admin "Game profile" section as well. */
 export const ONBOARDING_OPTION_KEYS = {
   handicap: HANDICAP_OPTIONS,
@@ -95,6 +105,15 @@ export default function StudentOnboarding() {
   const [saveFailed, setSaveFailed] = useState(false);
   const [checks, setChecks] = useState(0);
   const stampedRef = useRef(false);
+  const [planChoice, setPlanChoice] = useState<PlanChoice | null>(null);
+  // Live plan prices (same source as /plans: billing_plans). Fallbacks are the
+  // verified live prices (1 Dec 2026) so the card never shows a stale price.
+  const [planPrices, setPlanPrices] = useState<Record<string, number>>({
+    member: 0,
+    scratch: 99,
+    pro: 999,
+    apex: 14999,
+  });
 
   // Returning students (already finished the flow) never see it again: the
   // root role router sends them to their own home instead.
@@ -124,6 +143,29 @@ export default function StudentOnboarding() {
     ];
     return () => timers.forEach(window.clearTimeout);
   }, [stage]);
+
+  // Live plan prices for the paywall picker (same table /plans reads). On any
+  // failure the verified fallbacks above stay, so prices are never blank.
+  useEffect(() => {
+    let cancelled = false;
+    void supabase
+      .from('billing_plans')
+      .select('tier_key, price_amount')
+      .in('plan_type', ['subscription', 'internal'])
+      .eq('is_active', true)
+      .not('tier_key', 'is', null)
+      .then(({ data }) => {
+        if (cancelled || !data) return;
+        const next: Record<string, number> = {};
+        for (const row of data as any[]) {
+          if (row.tier_key) next[row.tier_key] = (row.price_amount ?? 0) / 100;
+        }
+        if (Object.keys(next).length > 0) setPlanPrices((prev) => ({ ...prev, ...next }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const questionIndex = QUESTION_STAGES.indexOf(stage);
 
@@ -167,7 +209,7 @@ export default function StudentOnboarding() {
   // (the route guard reads `profile.onboarding_seen_at`), then let the app's
   // own role router send the student to their home route.
   const [finishing, setFinishing] = useState(false);
-  const finishOnboarding = async () => {
+  const finishOnboarding = async (redirectTo?: string) => {
     if (finishing) return;
     setFinishing(true);
     try {
@@ -193,7 +235,7 @@ export default function StudentOnboarding() {
         }
         setOnboardingSeenAt(data.onboarding_seen_at);
         void refreshProfile();
-        navigate(consumePostAuthRedirect() || '/', { replace: true });
+        navigate(redirectTo || consumePostAuthRedirect() || '/', { replace: true });
       } else {
         toast({
           variant: 'destructive',
@@ -207,6 +249,40 @@ export default function StudentOnboarding() {
     } finally {
       setFinishing(false);
     }
+  };
+
+  // Paywall choice: Gratis records the free tier like /plans Member does, then
+  // finishes to the dashboard; a paid plan finishes to /plans to confirm + pay.
+  const finishWithPlan = async () => {
+    if (!planChoice || finishing) return;
+    if (planChoice === 'member') {
+      if (user) {
+        const { error } = await supabase
+          .from('profiles')
+          .update({ plan_tier: 'member', plan_selected_at: new Date().toISOString() } as any)
+          .eq('id', user.id);
+        if (error) {
+          toast({
+            variant: 'destructive',
+            title: language === 'en' ? 'Something went wrong' : 'No se pudo completar el registro',
+            description:
+              language === 'en'
+                ? 'We could not complete your registration, please try again.'
+                : 'No se pudo completar el registro, intenta de nuevo',
+          });
+          return;
+        }
+      }
+      await finishOnboarding();
+    } else {
+      await finishOnboarding('/plans');
+    }
+  };
+
+  const priceLabel = (plan: PlanChoice) => {
+    const amt = planPrices[plan] ?? 0;
+    if (amt === 0) return `$0 ${t('onboarding.forever')}`;
+    return `$${amt.toLocaleString('en-US')}${t('onboarding.perMonthShort')}`;
   };
 
   const focusLabels = useMemo(
@@ -631,9 +707,43 @@ export default function StudentOnboarding() {
             <div className="space-y-6">
               <div className="space-y-2 text-center">
                 <Eyebrow label={t('onboarding.paywallEyebrow')} />
-                <h1 className="text-3xl font-bold leading-tight text-ivory">{t('onboarding.paywallTitle')}</h1>
-                <p className="text-sm text-ivory/60">{t('onboarding.paywallSubtitle')}</p>
+                <h1 className="text-3xl font-bold leading-tight text-ivory">{t('onboarding.chooseStartTitle')}</h1>
+                <p className="text-sm text-ivory/60">{t('onboarding.chooseStartSubtitle')}</p>
               </div>
+              <div className="space-y-3">
+                {PLAN_CHOICES.map((choice) => {
+                  const selected = planChoice === choice.value;
+                  return (
+                    <Button
+                      key={choice.value}
+                      type="button"
+                      onClick={() => setPlanChoice(choice.value)}
+                      variant="outline"
+                      className={`h-auto w-full justify-start whitespace-normal rounded-2xl border px-4 py-3.5 text-left text-ivory transition-all hover:text-ivory ${
+                        selected
+                          ? 'border-gold-accent bg-gold-accent/15 shadow-[0_0_0_1px_hsl(var(--gold)/0.4)] hover:bg-gold-accent/15'
+                          : 'border-border bg-card hover:bg-card/80'
+                      }`}
+                    >
+                      <span className="flex w-full flex-col gap-1">
+                        <span className="flex items-center justify-between gap-3">
+                          <span className="text-[15px] font-bold">
+                            {t(`onboarding.${choice.nameKey}`)} · {priceLabel(choice.value)}
+                          </span>
+                          {selected && <Check className="h-4 w-4 shrink-0 text-gold-accent" />}
+                        </span>
+                        <span className="text-[13px] leading-snug text-ivory/60">{t(`onboarding.${choice.descKey}`)}</span>
+                        {choice.noteKey && (
+                          <span className="text-xs leading-snug text-gold-accent/90">{t(`onboarding.${choice.noteKey}`)}</span>
+                        )}
+                      </span>
+                    </Button>
+                  );
+                })}
+              </div>
+              <Button type="button" onClick={() => void finishWithPlan()} disabled={!planChoice || finishing} className="h-12 w-full rounded-2xl bg-gold-accent font-bold text-accent-foreground hover:bg-gold-accent/90 disabled:opacity-50">
+                {finishing ? <Loader2 className="h-5 w-5 animate-spin" /> : t('onboarding.continuePlan')}
+              </Button>
               <div className="space-y-2">
                 <p className="flex items-center justify-center gap-2 text-sm font-medium text-ivory">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full border border-success bg-success text-ivory">
@@ -648,9 +758,6 @@ export default function StudentOnboarding() {
                   {t('onboarding.paywallNoAutoPay')}
                 </p>
               </div>
-              <Button type="button" onClick={() => void finishOnboarding()} disabled={finishing} className="h-12 w-full rounded-2xl bg-gold-accent font-bold text-accent-foreground hover:bg-gold-accent/90">
-                {finishing ? <Loader2 className="h-5 w-5 animate-spin" /> : t('onboarding.startTrial')}
-              </Button>
               <p className="text-center text-xs text-ivory/40">{t('onboarding.noAutoCharge')}</p>
             </div>
           )}
