@@ -1,6 +1,14 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BarChart3, CalendarDays, ShieldCheck, Sparkles, Video } from 'lucide-react';
+import { ArrowRight, BarChart3, CalendarDays, Info, ShieldCheck, Sparkles, Video } from 'lucide-react';
 import { ApexBrand } from '@/components/ApexBrand';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 /**
  * Public landing page for logged-out visitors — no auth required.
@@ -8,8 +16,14 @@ import { ApexBrand } from '@/components/ApexBrand';
  *
  * This page is what Google's OAuth brand verification reviews: it must name
  * the app ("Margea Golf Academy") and explain what it does without logging in.
+ *
+ * The detail ("Qué hace la aplicación") lives in a small dismissible modal
+ * with an X (1 Dec 2026, Santiago) — the page itself stays compact so nobody
+ * gets stuck on a full screen of text: the login button is always visible.
  */
 export default function PublicLanding() {
+  const [aboutOpen, setAboutOpen] = useState(false);
+
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-background text-ivory">
       {/* Ambient glows — same language as the auth page */}
@@ -47,68 +61,15 @@ export default function PublicLanding() {
                 Iniciar sesión
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <a
-                href="#como-funciona"
+              <button
+                type="button"
+                onClick={() => setAboutOpen(true)}
                 className="inline-flex items-center gap-2 rounded-full border border-white/15 px-6 py-3 text-sm font-semibold text-ivory hover:bg-white/5 transition-colors"
               >
-                Cómo funciona
-              </a>
+                <Info className="h-4 w-4" />
+                ¿Qué hace la aplicación?
+              </button>
             </div>
-          </section>
-
-          {/* What it does */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="glass-card p-6 space-y-2">
-              <CalendarDays className="h-6 w-6 text-gold-accent" />
-              <h2 className="text-lg font-semibold">Reserva tus clases</h2>
-              <p className="text-sm leading-relaxed text-ivory/70">
-                Reserva clases individuales o con tu paquete, elige tu horario y a tu coach,
-                y lleva el control de tus clases restantes.
-              </p>
-            </div>
-            <div className="glass-card p-6 space-y-2">
-              <Video className="h-6 w-6 text-gold-accent" />
-              <h2 className="text-lg font-semibold">Análisis de swing con IA</h2>
-              <p className="text-sm leading-relaxed text-ivory/70">
-                Sube un video de tu swing o usa uno de tus clases y recibe retroalimentación
-                al instante: puntos fuertes, errores y ejercicios recomendados.
-              </p>
-            </div>
-            <div className="glass-card p-6 space-y-2">
-              <BarChart3 className="h-6 w-6 text-gold-accent" />
-              <h2 className="text-lg font-semibold">Pro Zone y progreso</h2>
-              <p className="text-sm leading-relaxed text-ivory/70">
-                Rondas, biblioteca de videos y estadísticas en la Pro Zone, además de reportes
-                de avance de tu coach después de cada clase.
-              </p>
-            </div>
-            <div className="glass-card p-6 space-y-2">
-              <Sparkles className="h-6 w-6 text-gold-accent" />
-              <h2 className="text-lg font-semibold">Tu calendario, sincronizado</h2>
-              <p className="text-sm leading-relaxed text-ivory/70">
-                Conecta tu Google Calendar y tus clases aparecen ahí automáticamente.
-                Puedes desconectarlo cuando quieras desde tus Ajustes.
-              </p>
-            </div>
-          </section>
-
-          {/* How it works */}
-          <section id="como-funciona" className="glass-card p-6 md:p-8 space-y-4">
-            <h2 className="text-xl font-bold">Cómo funciona</h2>
-            <ol className="space-y-3 text-sm leading-relaxed text-ivory/80 list-decimal pl-5">
-              <li>
-                <strong className="text-ivory">Crea tu cuenta</strong> con tu correo electrónico
-                e inicia sesión.
-              </li>
-              <li>
-                <strong className="text-ivory">Elige tu paquete</strong> de clases o reserva una
-                clase individual con tu coach.
-              </li>
-              <li>
-                <strong className="text-ivory">Entrena y sigue tu progreso</strong> con reportes,
-                videos y estadísticas en un solo lugar.
-              </li>
-            </ol>
           </section>
 
           {/* Trust + privacy */}
@@ -133,6 +94,80 @@ export default function PublicLanding() {
           Margea Golf Academy · Puerto Cancún, Cancún, Quintana Roo, México
         </footer>
       </div>
+
+      {/* About modal — small, dismissible with the X (or tapping outside) */}
+      <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Qué hace la aplicación</DialogTitle>
+            <DialogDescription>
+              Reserva clases, analiza tu swing y sigue tu progreso en un solo lugar.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid grid-cols-1 gap-3 pt-1">
+            <div className="glass-card p-4 space-y-1.5">
+              <CalendarDays className="h-5 w-5 text-gold-accent" />
+              <h3 className="text-base font-semibold">Reserva tus clases</h3>
+              <p className="text-sm leading-relaxed text-ivory/70">
+                Reserva clases individuales o con tu paquete, elige tu horario y a tu coach,
+                y lleva el control de tus clases restantes.
+              </p>
+            </div>
+            <div className="glass-card p-4 space-y-1.5">
+              <Video className="h-5 w-5 text-gold-accent" />
+              <h3 className="text-base font-semibold">Análisis de swing con IA</h3>
+              <p className="text-sm leading-relaxed text-ivory/70">
+                Sube un video de tu swing o usa uno de tus clases y recibe retroalimentación
+                al instante: puntos fuertes, errores y ejercicios recomendados.
+              </p>
+            </div>
+            <div className="glass-card p-4 space-y-1.5">
+              <BarChart3 className="h-5 w-5 text-gold-accent" />
+              <h3 className="text-base font-semibold">Pro Zone y progreso</h3>
+              <p className="text-sm leading-relaxed text-ivory/70">
+                Rondas, biblioteca de videos y estadísticas en la Pro Zone, además de reportes
+                de avance de tu coach después de cada clase.
+              </p>
+            </div>
+            <div className="glass-card p-4 space-y-1.5">
+              <Sparkles className="h-5 w-5 text-gold-accent" />
+              <h3 className="text-base font-semibold">Tu calendario, sincronizado</h3>
+              <p className="text-sm leading-relaxed text-ivory/70">
+                Conecta tu Google Calendar y tus clases aparecen ahí automáticamente.
+                Puedes desconectarlo cuando quieras desde tus Ajustes.
+              </p>
+            </div>
+          </div>
+
+          <div className="glass-card p-4 md:p-5 space-y-3">
+            <h3 className="text-base font-bold">Cómo funciona</h3>
+            <ol className="space-y-2.5 text-sm leading-relaxed text-ivory/80 list-decimal pl-5">
+              <li>
+                <strong className="text-ivory">Crea tu cuenta</strong> con tu correo electrónico
+                e inicia sesión.
+              </li>
+              <li>
+                <strong className="text-ivory">Elige tu paquete</strong> de clases o reserva una
+                clase individual con tu coach.
+              </li>
+              <li>
+                <strong className="text-ivory">Entrena y sigue tu progreso</strong> con reportes,
+                videos y estadísticas en un solo lugar.
+              </li>
+            </ol>
+          </div>
+
+          <Link
+            to="/auth"
+            onClick={() => setAboutOpen(false)}
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-gold-accent px-6 py-3 text-sm font-semibold text-black hover:bg-gold-accent/90 transition-colors"
+          >
+            Iniciar sesión
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
