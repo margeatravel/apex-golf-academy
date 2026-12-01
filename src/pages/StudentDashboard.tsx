@@ -1287,8 +1287,7 @@ export default function StudentDashboard() {
           </Link>
         </div>
         {/* ── PURCHASES (Individual Lesson · Lesson Package · Swing Analysis) ── */}
-        {/* INICIO v4 (27 Nov 2026): Compras quitado del inicio — la compra ya vive en Reservar y en el botón +. Código conservado con false &&, no borrado. */}
-        {false && (
+        {/* Compras visible de nuevo (1 dic 2026): los alumnos no encontraban cómo pagar sus clases. */}
         <section
           style={glassStyle}
           className="order-5 lg:order-none px-4 py-4"
@@ -1392,7 +1391,6 @@ export default function StudentDashboard() {
             </button>
           </div>
         </section>
-        )}
           </div>
         </div>
 
@@ -1551,7 +1549,7 @@ export default function StudentDashboard() {
                 type="button"
                 onClick={() => {
                   setIndividualLessonModalOpen(false);
-                  navigate('/plans');
+                  navigate('/plans?tab=pricing');
                 }}
                 className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl mb-4 transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer"
                 style={{

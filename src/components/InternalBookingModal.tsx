@@ -526,6 +526,32 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
           {/* STEP 0 — Booking type */}
           {mode === null && (
             <div className="space-y-4">
+              {/* Package balance, before the calendar: students pick a day/time
+                  without knowing if they have classes left (1 Dec 2026). */}
+              {hasActivePackage === true && packages.length > 0 && (
+                <div className="rounded-xl bg-green-accent/10 border border-green-accent/30 px-4 py-3 flex items-center gap-3">
+                  <Ticket className="h-5 w-5 text-green-accent shrink-0" />
+                  <p className="text-ivory text-sm">
+                    {t('misc.bookingBalanceLeft').replace('{n}', String(packages.reduce((s, p) => s + (p.classes_remaining ?? 0), 0)))}
+                  </p>
+                </div>
+              )}
+              {hasActivePackage === false && (
+                <div
+                  className="rounded-xl px-4 py-3 space-y-2"
+                  style={{ background: 'rgba(240,192,64,0.10)', border: '1px solid rgba(240,192,64,0.35)' }}
+                >
+                  <p className="text-ivory text-sm font-medium">{t('misc.bookingNoClassesLeft')}</p>
+                  <button
+                    type="button"
+                    onClick={() => { onOpenChange(false); navigate('/plans?tab=pricing'); }}
+                    className="text-sm font-semibold"
+                    style={{ color: '#F0C040' }}
+                  >
+                    {t('misc.bookingBuyPackage')} →
+                  </button>
+                </div>
+              )}
               <p className="text-ivory font-heading text-base">{t('misc.bookingTypeTitle')}</p>
 
               <div className="grid grid-cols-1 gap-2">
@@ -571,7 +597,7 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
                     <Button
                       size="sm"
                       className="bg-gold-accent text-black hover:bg-gold-accent/90"
-                      onClick={() => { onOpenChange(false); navigate('/plans'); }}
+                      onClick={() => { onOpenChange(false); navigate('/plans?tab=pricing'); }}
                     >
                       {t('misc.bookingViewPlans')}
                     </Button>
@@ -941,6 +967,13 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
                     {paymentMethod === 'cash_transfer' && (
                       <p className="text-gold-accent/70 text-xs px-1">{t('misc.bookingCashHint')}</p>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => { onOpenChange(false); navigate('/plans?tab=pricing'); }}
+                      className="text-gold-accent text-xs font-semibold px-1 pt-1 hover:underline text-left"
+                    >
+                      {t('misc.bookingBuyPackageLink')}
+                    </button>
                   </>
                 )}
               </div>

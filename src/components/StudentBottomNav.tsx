@@ -3,12 +3,13 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Home, User, CalendarPlus, Plus, X, ChevronRight,
   Calendar, Video, Star, MessageCircle, Flag, Trophy, Sparkles, TrendingUp, Settings,
-  Smartphone, LogOut, CreditCard,
+  Smartphone, LogOut, CreditCard, Ticket,
 } from 'lucide-react';
 import { InstallAppModal } from '@/components/InstallAppModal';
 import { replayTour } from '@/components/GuidedTour';
 import { useAuth, hasProZoneAccess } from '@/contexts/AuthContext';
 import { InternalBookingModal } from '@/components/InternalBookingModal';
+import { PackageSelectionModal } from '@/components/PackageSelectionModal';
 import { LogRoundModal } from '@/components/LogRoundModal';
 import { RequireCoachModal } from '@/components/RequireCoachModal';
 import { useQueryClient } from '@tanstack/react-query';
@@ -43,6 +44,7 @@ export function StudentBottomNav() {
   const location = useLocation();
   const navigate = useNavigate();
   const [bookingOpen, setBookingOpen] = useState(false);
+  const [packageOpen, setPackageOpen] = useState(false);
   const [logRoundOpen, setLogRoundOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [coachGateOpen, setCoachGateOpen] = useState(false);
@@ -163,9 +165,14 @@ export function StudentBottomNav() {
   // Account-level extras in the same sheet.
   const menuExtras: MenuItem[] = [
     {
+      label: t('misc.navBuyClasses'), Icon: Ticket,
+      color: '#7CC598', bg: 'rgba(124,197,152,0.14)', border: 'rgba(124,197,152,0.35)',
+      onClick: () => { setMenuOpen(false); setPackageOpen(true); },
+    },
+    {
       label: t('plans.managePlan'), Icon: CreditCard,
       color: '#F0C040', bg: 'rgba(240,192,64,0.14)', border: 'rgba(240,192,64,0.35)',
-      onClick: () => { setMenuOpen(false); navigate('/plans?tab=plans'); },
+      onClick: () => { setMenuOpen(false); navigate('/plans?tab=pricing'); },
     },
     {
       label: t('nav.replayTour'), Icon: Sparkles,
@@ -450,6 +457,7 @@ export function StudentBottomNav() {
       </nav>
 
       <InternalBookingModal open={bookingOpen} onOpenChange={setBookingOpen} />
+      <PackageSelectionModal open={packageOpen} onOpenChange={setPackageOpen} />
       <InstallAppModal open={installOpen} onOpenChange={setInstallOpen} />
       <RequireCoachModal
         open={coachGateOpen}
