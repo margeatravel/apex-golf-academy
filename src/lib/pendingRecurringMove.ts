@@ -238,6 +238,7 @@ export interface RecurringConflictSlot {
   lessonType: string | null;
   packageId: string | null;
   noPackageIntentional: boolean;
+  /** Cadence of the leg that collides (pending leg when its move already took effect). */
   intervalWeeks: number;
   intervalAnchor: string | null;
 }
@@ -298,8 +299,11 @@ export async function findRecurringMoveConflictSlots(opts: {
         lessonType: row.lesson_type ?? null,
         packageId: row.package_id ?? null,
         noPackageIntentional: !!row.no_package_intentional,
-        intervalWeeks: row.interval_weeks ?? 1,
-        intervalAnchor: row.interval_anchor ?? null,
+        // Cadence of the leg that actually collides (pending leg when its
+        // move already took effect), so callers can judge interleavability
+        // and re-check a move of this slot against third slots.
+        intervalWeeks: rowN ?? 1,
+        intervalAnchor: rowA ?? null,
       });
     }
   }

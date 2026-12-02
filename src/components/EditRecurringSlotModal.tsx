@@ -45,7 +45,7 @@ import { EndsOnField } from '@/components/recurring/EndsOnField';
 import { PauseSlotControl } from '@/components/recurring/PauseSlotControl';
 import { ReassignConflictDialog, type ReassignChoice } from '@/components/recurring/ReassignConflictDialog';
 import { CadenceSelect } from '@/components/recurring/CadenceSelect';
-import { mondayOf, firstWeekdayOnOrAfter } from '@/lib/recurringCadence';
+import { mondayOf, firstWeekdayOnOrAfter, coincidenceWeeks } from '@/lib/recurringCadence';
 
 interface Slot {
   id: string;
@@ -109,6 +109,11 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
   // Single-conflict reassignment (swap / move / remove the other student's slot).
   const [reassignConflict, setReassignConflict] = useState<RecurringConflictSlot | null>(null);
   const [reassignOpen, setReassignOpen] = useState(false);
+  // Interleaved move waiting for confirmation: the target time is held by
+  // one other periodic slot; both cadences only collide every lcm weeks
+  // and the generator skips those weeks for the moved slot. The other
+  // slot is left untouched (no swap / move / removal).
+  const [confirmInterleave, setConfirmInterleave] = useState<RecurringConflictSlot | null>(null);
   const [updateFuture, setUpdateFuture] = useState(true);
   const [noPackageOverride, setNoPackageOverride] = useState(false);
   const [noPackageIntentional, setNoPackageIntentional] = useState(false);
@@ -270,7 +275,10 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
     startsOnDraft ||
     (slotStartsOnForMin && slotStartsOnForMin > getCancunToday() ? slotStartsOnForMin : getCancunToday());
 
-  const handleSave = async (reassign?: { conflict: RecurringConflictSlot; choice: ReassignChoice }) => {
+  const handleSave = async (
+    reassign?: { conflict: RecurringConflictSlot; choice: ReassignChoice },
+    interleaveSlot?: RecurringConflictSlot | null,
+  ) => {
     if (!slot) return;
     if (!studentId) {
       toast({ title: 'Pick a student', variant: 'destructive' });
@@ -374,10 +382,22 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             intervalWeeks,
             intervalAnchor,
           })
-        ).filter((c) => c.slotId !== reassign?.conflict.slotId);
-        if (clashSlots.length === 1 && !reassign) {
+        ).filter((c) => c.slotId !== reassign?.conflict.slotId && c.slotId !== interleaveSlot?.slotId);
+        if (clashSlots.length === 1 && !reassign && !interleaveSlot) {
+          const clash = clashSlots[0];
+          // Interleave (same rule as the Add modal): both cadences are
+          // periodic (every 2+ weeks), so the two slots only collide
+          // every lcm(n1, n2) weeks and the generator skips those weeks
+          // for the moved slot instead of double-booking. A weekly slot
+          // (moved or blocking) collides every week, so the moved slot
+          // would never get a class — that stays a reassign-only conflict.
+          if (intervalWeeks > 1 && (clash.intervalWeeks ?? 1) > 1) {
+            setConfirmInterleave(clash);
+            setSaving(false);
+            return;
+          }
           // Exactly one student in the way: offer to reassign them instead of failing.
-          setReassignConflict(clashSlots[0]);
+          setReassignConflict(clash);
           setReassignOpen(true);
           setSaving(false);
           return;
@@ -628,6 +648,15 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         onSaved?.();
         onOpenChange(false);
         return;
+      }
+
+      if (interleaveSlot?.studentId) {
+        // The other slot is untouched, but regenerate for its student too
+        // so the generator re-evaluates the collision weeks now that this
+        // slot moved onto them (same as the reassign path above).
+        await supabase.functions.invoke('generate-recurring-lessons', {
+          body: { student_id: interleaveSlot.studentId },
+        });
       }
 
       toast({
@@ -1123,6 +1152,37 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             onConfirm={(choice) => reassignConflict && handleSave({ conflict: reassignConflict, choice })}
           />
         )}
+
+        <AlertDialog open={!!confirmInterleave} onOpenChange={(o) => { if (!o) setConfirmInterleave(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Intercalar horarios</AlertDialogTitle>
+              <AlertDialogDescription>
+                {confirmInterleave && (
+                  <span className="mb-2 block">
+                    {confirmInterleave.studentName} tiene este horario cada {confirmInterleave.intervalWeeks} semanas
+                    ({WEEKDAYS.find((d) => d.value === confirmInterleave.weekday)?.full} {fmt12(confirmInterleave.startTime)}).
+                    Si lo mueves a cada {intervalWeeks} semanas, coinciden 1 de cada{' '}
+                    {coincidenceWeeks(intervalWeeks, confirmInterleave.intervalWeeks)} semanas: esas semanas la clase es de{' '}
+                    {confirmInterleave.studentName} y este alumno no tiene clase (no se descuenta de su paquete).
+                  </span>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  const c = confirmInterleave;
+                  setConfirmInterleave(null);
+                  if (c) handleSave(undefined, c);
+                }}
+              >
+                Agendar intercalado
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );
