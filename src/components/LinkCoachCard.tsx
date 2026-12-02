@@ -6,6 +6,7 @@ import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useStudentPreview } from '@/contexts/StudentPreviewContext';
 
 interface Props {
   variant?: 'card' | 'banner';
@@ -18,11 +19,19 @@ interface Props {
  * path used at signup — which sets `assigned_coach_id` on the profile only
  * when the code belongs to a coach. Friend codes return inviter_is_coach
  * = false and the user is told to ask their coach for a coach code.
+ *
+ * In Student Preview the signed-in user is the coach, so entering the
+ * coach's own code would hit the edge function's self-invite rejection.
+ * Narrow, intentional exception: in preview the card passes the previewed
+ * student's id (`student_id`) and the edge function links THAT student to
+ * the calling coach — only when the caller is an admin/coach and the code
+ * is the caller's own. Outside preview the body is exactly { code }.
  */
 export function LinkCoachCard({ variant = 'card', onLinked }: Props) {
   const { toast } = useToast();
   const { refreshProfile } = useAuth();
   const { t } = useLanguage();
+  const { isStudentPreview, studentId } = useStudentPreview();
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -35,7 +44,13 @@ export function LinkCoachCard({ variant = 'card', onLinked }: Props) {
     }
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke('accept-invite', { body: { code: trimmed } });
+      // Student Preview exception (see header comment): the signed-in user
+      // is the coach, so link the PREVIEWED student to the calling coach.
+      // The edge function authorizes this only for admin/coach callers
+      // using their own invite code. Outside preview the body stays { code }.
+      const body: { code: string; student_id?: string } = { code: trimmed };
+      if (isStudentPreview && studentId) body.student_id = studentId;
+      const { data, error } = await supabase.functions.invoke('accept-invite', { body });
       if (error) {
         // supabase-js wraps non-2xx responses in FunctionsHttpError; the real
         // JSON body lives on error.context. Pull it out so we can show the
