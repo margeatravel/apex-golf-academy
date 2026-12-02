@@ -2241,6 +2241,46 @@ export default function AdminStudentDetail() {
           </div>
         </div>
 
+        {/* Contacto */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">Contacto</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 space-y-2 text-sm">
+            <div className="flex items-center gap-2 min-w-0">
+              <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <a href={`mailto:${student?.email}`} className="truncate text-primary hover:underline">
+                {student?.email}
+              </a>
+            </div>
+            <div className="flex items-center gap-2">
+              <Phone className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {student?.phone ? (
+                <>
+                  <a href={`tel:${student.phone}`} className="text-primary hover:underline">
+                    {student.phone}
+                  </a>
+                  {(() => {
+                    const digits = student.phone.replace(/\D/g, '');
+                    return digits.length >= 7 ? (
+                      <a
+                        href={`https://wa.me/${digits}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary hover:underline"
+                      >
+                        WhatsApp
+                      </a>
+                    ) : null;
+                  })()}
+                </>
+              ) : (
+                <span className="text-muted-foreground">Sin teléfono</span>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Stats Grid */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
           <Card 
@@ -5071,3 +5111,4 @@ function RedemptionsPanel({ studentId }: { studentId: string }) {
     </Card>
   );
 }
+
