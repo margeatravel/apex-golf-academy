@@ -9,6 +9,7 @@ import { StudentPreviewBanner } from '@/components/StudentPreviewBanner';
 import { PreviewStudentAuth } from '@/components/PreviewStudentAuth';
 import { StudentBottomNav } from '@/components/StudentBottomNav';
 import StudentDashboard from '@/pages/StudentDashboard';
+import StudentCalendarConnect from '@/pages/StudentCalendarConnect';
 import StudentProfile from '@/pages/StudentProfile';
 import StudentSettings from '@/pages/StudentSettings';
 import StudentLessons from '@/pages/StudentLessons';
@@ -136,6 +137,7 @@ export default function AdminStudentPreview() {
           <StudentBottomNav />
           <Routes>
             <Route path="/dashboard" element={<StudentDashboard />} />
+            <Route path="/calendar-connect" element={<StudentCalendarConnect />} />
             <Route path="/profile" element={<StudentProfile />} />
             <Route path="/settings" element={<StudentSettings />} />
             <Route path="/lessons" element={<StudentLessons />} />
