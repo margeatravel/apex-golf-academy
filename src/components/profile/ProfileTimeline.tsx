@@ -23,7 +23,7 @@ export function ProfileTimeline({ studentId, language, locale }: { studentId: st
         supabase.from('lessons').select('id, lesson_date, lesson_type').eq('student_id', studentId).eq('status', 'completed').order('lesson_date', { ascending: false }).limit(200),
         supabase.from('videos').select('id, title, video_date, upload_date, created_at').eq('student_id', studentId).order('created_at', { ascending: false }).limit(200),
         supabase.from('golf_rounds').select('id, played_on, total_score, holes_played, course_name_snapshot, round_type, tournament_position').eq('student_id', studentId).order('played_on', { ascending: true }).limit(300),
-        supabase.from('handicap_history').select('id, handicap, recorded_at').eq('user_id', studentId).order('recorded_at', { ascending: true }),
+        supabase.from('handicap_history').select('id, handicap, recorded_at, source').eq('user_id', studentId).order('recorded_at', { ascending: true }),
       ]);
       const out: Item[] = [];
       (lessons.data || []).forEach((l: any) => out.push({ id: `l-${l.id}`, date: l.lesson_date, kind: 'lesson', title: es ? 'Clase completada' : 'Lesson completed', sub: l.lesson_type || undefined }));
@@ -43,6 +43,8 @@ export function ProfileTimeline({ studentId, language, locale }: { studentId: st
       });
       let last: number | null = null;
       (hcp.data || []).forEach((h: any) => {
+        // 'whs_calc' es solo una referencia calculada, no un cambio de handicap.
+        if (h.source === 'whs_calc') return;
         const v = Number(h.handicap);
         if (last !== null && v !== last) {
           out.push({ id: `h-${h.id}`, date: h.recorded_at, kind: 'handicap', title: `Handicap ${last} → ${v}`, highlight: v < last });

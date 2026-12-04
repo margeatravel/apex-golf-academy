@@ -41,14 +41,21 @@ export function HandicapProgress() {
   const current = profile?.handicap;
   // El índice WHS lo escribe el trigger (source 'whs_auto'); cualquier otro
   // valor es manual/registrado y no se presenta como WHS.
-  const lastHistory = history[history.length - 1];
+  // 'whs_calc' es solo una referencia calculada: no entra en el historial
+  // del handicap aplicado.
+  const appliedHistory = history.filter((h) => h?.source !== 'whs_calc');
+  const lastHistory = appliedHistory[appliedHistory.length - 1];
   const isWhs = lastHistory?.source === 'whs_auto';
   const hasWhsIndex = isWhs && current != null;
+  // Último índice WHS calculado pero no aplicado (hay handicap manual).
+  const whsCalcEntry = [...history].reverse().find((h) => h?.source === 'whs_calc');
+  const whsCalc = whsCalcEntry != null ? Number(whsCalcEntry.handicap) : null;
+  const showBothCalc = !isWhs && current != null && whsCalc != null && whsCalc !== Number(current);
   const goalProfile = profile as (typeof profile & { handicap_goal?: number | null; handicap_goal_date?: string | null });
   const goal = goalProfile?.handicap_goal;
   const goalDate = goalProfile?.handicap_goal_date;
   const dateFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'America/Cancun' });
-  const points = history.map((h) => ({ date: dateFormat.format(new Date(h.recorded_at)), handicap: Number(h.handicap) }));
+  const points = appliedHistory.map((h) => ({ date: dateFormat.format(new Date(h.recorded_at)), handicap: Number(h.handicap) }));
   const change = points.length > 1 ? points[points.length - 1].handicap - points[0].handicap : null;
 
   return (
@@ -66,6 +73,7 @@ export function HandicapProgress() {
         <div className="px-3 min-w-0"><p className="text-[11px] text-muted-foreground flex items-center gap-1"><Target className="h-3 w-3" />{es ? 'Meta' : 'Goal'}</p><p className="text-2xl font-heading font-semibold text-accent tabular-nums">{goal ?? '—'}</p></div>
         <div className="pl-3 min-w-0"><p className="text-[11px] text-muted-foreground">{es ? 'Cambio' : 'Change'}</p><p className={`text-2xl font-heading font-semibold tabular-nums ${change != null && change < 0 ? 'text-green-accent' : 'text-foreground'}`}>{change == null ? '—' : `${change > 0 ? '+' : ''}${Number(change.toFixed(1))}`}</p></div>
       </div>
+      {showBothCalc && <p className="text-xs text-muted-foreground mb-3">{es ? 'WHS calculado' : 'WHS calculated'} · <span className="font-semibold text-accent tabular-nums">{whsCalc}</span> {es ? '(solo referencia — vale el registrado)' : '(reference only — the entered one applies)'}</p>}
       {goalDate && <p className="text-xs text-muted-foreground mb-3">{es ? 'Fecha objetivo' : 'Target date'} · {new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${goalDate}T12:00:00`))}</p>}
       {isLoading ? <div className="h-44 flex items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-accent" /></div> : isError ? <p className="text-xs text-muted-foreground py-6">{es ? 'No se pudo cargar el historial de handicap.' : 'Handicap history could not be loaded.'}</p> : points.length > 0 ? (
         <div className="h-44 sm:h-52 min-w-0" aria-label={es ? 'Gráfica de avance del handicap' : 'Handicap history chart'}>
