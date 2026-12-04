@@ -58,7 +58,11 @@ function normaliseTees(raw: unknown): TeeInfo[] {
   if (!raw) return [];
   // Object keyed by tee name → { slope, rating }
   if (!Array.isArray(raw) && typeof raw === 'object') {
-    return Object.entries(raw as Record<string, any>)
+    // GolfCourseAPI search summaries return tee COUNTS, e.g. { female: 5, male: 5 }
+    // — those are not tee boxes. Only accept objects whose values carry ratings.
+    const entries = Object.entries(raw as Record<string, any>);
+    if (entries.every(([, v]) => typeof v === 'number')) return [];
+    return entries
       .map(([k, v]) => ({
         tee_name: String(k),
         slope: pickNumber(v?.slope, v?.Slope, v?.slope_rating),
@@ -106,6 +110,35 @@ function normaliseCourse(c: any, idx: number): SearchResult {
   };
 }
 
+/** Fetch full tee boxes (with course_rating / slope_rating) for one course.
+ * GET /v1/search only returns course summaries whose `tees` are counts
+ * ({ female: 5, male: 5 }), so slope/rating must come from the detail
+ * endpoint. Only the top result is enriched: the free tier allows 35
+ * requests/day, and one search + one detail call = 2 requests. */
+async function fetchCourseDetail(
+  courseId: string,
+  apiKey: string,
+): Promise<SearchResult | null> {
+  try {
+    const res = await fetch(`${API_BASE}/courses/${encodeURIComponent(courseId)}`, {
+      headers: { Authorization: `Key ${apiKey}` },
+    });
+    if (!res.ok) {
+      console.error('GolfCourseAPI detail error', res.status, courseId);
+      return null;
+    }
+    const data = await res.json();
+    const course = data && typeof data === 'object' && !Array.isArray(data)
+      ? (data.course ?? data)
+      : data;
+    if (!course || typeof course !== 'object') return null;
+    return normaliseCourse(course, 0);
+  } catch (err) {
+    console.error('GolfCourseAPI detail fetch failed', courseId, err);
+    return null;
+  }
+}
+
 async function searchGolfCourseApi(query: string): Promise<SearchResult[]> {
   const apiKey = Deno.env.get('GOLF_COURSE_API_KEY');
   if (!apiKey) throw new Error('GOLF_COURSE_API_KEY is not configured');
@@ -131,7 +164,16 @@ async function searchGolfCourseApi(query: string): Promise<SearchResult[]> {
         : Array.isArray(data?.data)
           ? data.data
           : [];
-  return list.slice(0, 10).map((c: any, i: number) => normaliseCourse(c, i));
+  const results = list.slice(0, 10).map((c: any, i: number) => normaliseCourse(c, i));
+  // Enrich the best match with real tee boxes (slope/rating). The other
+  // results keep empty tees (search summaries carry no ratings).
+  if (results.length > 0) {
+    const detail = await fetchCourseDetail(results[0].external_id, apiKey);
+    if (detail && detail.tees.length > 0) {
+      results[0] = { ...results[0], tees: detail.tees, par: detail.par ?? results[0].par };
+    }
+  }
+  return results;
 }
 
 Deno.serve(async (req) => {
