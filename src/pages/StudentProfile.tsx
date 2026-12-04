@@ -95,6 +95,11 @@ export default function StudentProfile() {
     handicap: Number(h.handicap),
   }));
 
+  // El índice WHS lo escribe el trigger (source 'whs_auto'); cualquier otro
+  // valor es manual/registrado y no se presenta como WHS.
+  const lastHandicapEntry = handicapHistory[handicapHistory.length - 1];
+  const isWhs = lastHandicapEntry?.source === 'whs_auto';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -211,6 +216,19 @@ export default function StudentProfile() {
               {(profile as any)?.handicap_goal != null && <> → <span className="text-gold-accent font-semibold">{(profile as any).handicap_goal}</span></>}
             </p>
           </div>
+        </div>
+
+        {/* Handicap WHS */}
+        <div className="glass-card p-5">
+          <h3 className="section-header-gold flex items-center gap-2 mb-2"><Target className="h-4 w-4" /> {es ? 'Handicap WHS' : 'WHS Handicap'}</h3>
+          {profile?.handicap != null ? (
+            <>
+              <p className="text-4xl font-heading font-bold text-ivory tabular-nums">{profile.handicap}</p>
+              <p className="text-xs text-ivory/50 mt-1">{isWhs ? (es ? 'Calculado automáticamente con tus rondas (WHS).' : 'Calculated automatically from your rounds (WHS).') : (es ? 'Registrado manualmente — el cálculo automático está en pausa.' : 'Entered manually — automatic calculation is paused.')}</p>
+            </>
+          ) : (
+            <p className="text-sm text-ivory/70">{es ? 'Sin índice aún — sube al menos 3 rondas con tee.' : 'No index yet — log at least 3 rounds with a tee.'}</p>
+          )}
         </div>
 
         {/* Quick actions */}

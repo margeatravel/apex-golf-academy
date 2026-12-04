@@ -39,6 +39,11 @@ export function HandicapProgress() {
     },
   });
   const current = profile?.handicap;
+  // El índice WHS lo escribe el trigger (source 'whs_auto'); cualquier otro
+  // valor es manual/registrado y no se presenta como WHS.
+  const lastHistory = history[history.length - 1];
+  const isWhs = lastHistory?.source === 'whs_auto';
+  const hasWhsIndex = isWhs && current != null;
   const goalProfile = profile as (typeof profile & { handicap_goal?: number | null; handicap_goal_date?: string | null });
   const goal = goalProfile?.handicap_goal;
   const goalDate = goalProfile?.handicap_goal_date;
@@ -57,7 +62,7 @@ export function HandicapProgress() {
         </Button>
       </div>
       <div className="grid grid-cols-3 divide-x divide-border mb-4">
-        <div className="pr-2 min-w-0"><p className="text-[11px] text-muted-foreground">{es ? 'Registrado' : 'Entered'}</p><p className="text-3xl font-heading font-bold text-foreground tabular-nums">{current ?? '—'}</p></div>
+        <div className="pr-2 min-w-0"><p className="text-[11px] text-muted-foreground">{isWhs ? (es ? 'Handicap WHS' : 'WHS Handicap') : (es ? 'Registrado' : 'Entered')}</p><p className="text-3xl font-heading font-bold text-foreground tabular-nums">{current ?? '—'}</p></div>
         <div className="px-3 min-w-0"><p className="text-[11px] text-muted-foreground flex items-center gap-1"><Target className="h-3 w-3" />{es ? 'Meta' : 'Goal'}</p><p className="text-2xl font-heading font-semibold text-accent tabular-nums">{goal ?? '—'}</p></div>
         <div className="pl-3 min-w-0"><p className="text-[11px] text-muted-foreground">{es ? 'Cambio' : 'Change'}</p><p className={`text-2xl font-heading font-semibold tabular-nums ${change != null && change < 0 ? 'text-green-accent' : 'text-foreground'}`}>{change == null ? '—' : `${change > 0 ? '+' : ''}${Number(change.toFixed(1))}`}</p></div>
       </div>
@@ -77,12 +82,13 @@ export function HandicapProgress() {
         </div>
       ) : <p className="text-xs text-muted-foreground py-5 text-center">{es ? 'Aún no hay historial de handicap.' : 'No handicap history yet.'}</p>}
       {goal != null && points.length > 0 && <p className="text-[11px] text-accent mt-2 flex items-center gap-1.5"><span className="w-5 border-t border-dashed border-accent" />{es ? 'Meta de handicap' : 'Handicap goal'} · {goal}</p>}
-      <div className="border-t border-border mt-4 pt-4">
+      {!hasWhsIndex && (<div className="border-t border-border mt-4 pt-4">
         <div className="flex justify-between items-start gap-3">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-foreground">{es ? 'Handicap estimado por rondas' : 'Round-based handicap estimate'}</h3>
             <p className="text-[11px] text-muted-foreground mt-1">{es ? 'Promedio sobre par · últimas 20 rondas · equivalente a 18 hoyos · no oficial' : 'Average over par · last 20 rounds · 18-hole equivalent · unofficial'}</p>
             <p className="text-[11px] text-muted-foreground mt-1">{es ? 'Sin ajuste por dificultad del campo ni límites por hoyo.' : 'No adjustment for course difficulty or hole-score limits.'}</p>
+            <p className="text-[11px] text-muted-foreground mt-1">{es ? 'Sube al menos 3 rondas con tee para calcular tu Handicap WHS.' : 'Log at least 3 rounds with a tee to calculate your WHS Handicap.'}</p>
           </div>
           <p className="text-2xl font-heading font-bold text-accent shrink-0 tabular-nums">{roundsLoading ? '…' : latestEstimate?.handicap ?? '—'}</p>
         </div>
@@ -105,7 +111,7 @@ export function HandicapProgress() {
             </ResponsiveContainer>
           </div>
         </> : !roundsLoading && <p className="text-xs text-muted-foreground mt-3">{es ? 'Sin rondas para estimar el handicap.' : 'No rounds to estimate handicap.'}</p>}
-      </div>
+      </div>)}
     </section>
   );
 }

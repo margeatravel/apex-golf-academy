@@ -69,8 +69,31 @@ interface CourseRow {
   name: string;
   par: number;
   tees?: { tee_name: string; slope: number | null; rating: number | null }[];
+  /** Cursos personales: slope/rating únicos del curso (suelen ser NULL). */
+  slope?: number | null;
+  rating?: number | null;
   /** true when this row comes from the shared `courses` table (no FK from golf_rounds), false when from per-student `golf_courses`. */
   is_shared?: boolean;
+}
+
+/** Foto del slope/rating del tee al guardar la ronda (WHS). Sin esto el
+ * cálculo no puede usar la ronda si el campo cambia o se borra. Nombres de
+ * tee duplicados (AMARILLAS hombre/mujer): se prefiere el que tiene valores;
+ * si sigue ambiguo, el primero. Sin valores resolubles devuelve NULLs. */
+function resolveTeeRating(
+  course: CourseRow | undefined,
+  teeName: string,
+): { slope: number | null; rating: number | null } {
+  if (!course) return { slope: null, rating: null };
+  if (course.is_shared) {
+    const matches = (course.tees ?? []).filter((t) => t.tee_name === teeName);
+    const best =
+      matches.find((t) => t.slope != null && t.rating != null) ??
+      matches.find((t) => t.slope != null || t.rating != null) ??
+      matches[0];
+    return { slope: best?.slope ?? null, rating: best?.rating ?? null };
+  }
+  return { slope: course.slope ?? null, rating: course.rating ?? null };
 }
 
 export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }: LogRoundModalProps) {
@@ -109,7 +132,7 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
     queryFn: async () => {
       const { data: legacy, error } = await supabase
         .from('golf_courses')
-        .select('id, name, par')
+        .select('id, name, par, slope, rating')
         .eq('student_id', studentId)
         .eq('is_archived', false)
         .order('name');
@@ -131,6 +154,8 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
         id: c.id,
         name: c.name,
         par: c.par,
+        slope: c.slope ?? null,
+        rating: c.rating ?? null,
         is_shared: false,
       }));
       return [...shared, ...personal].sort((a, b) =>
@@ -146,6 +171,7 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
     setMode(round ? 'full' : null);
     if (round) {
       setCourseId(round.course_id ?? '');
+      setTeeName(round.tees ?? '');
       setRoundType(round.round_type);
       setPlayedOn(round.played_on);
       setHolesPlayed((round.holes_played === 9 ? 9 : 18));
@@ -195,7 +221,8 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
     const c = courses.find((x) => x.id === courseId);
     if (c) {
       setCoursePar(holesPlayed === 9 ? Math.round(c.par / 2) : c.par);
-      setTeeName('');
+      // Al editar se conserva el tee de la ronda; al cambiar de campo se resetea.
+      if (courseId !== round?.course_id) setTeeName('');
     }
   }, [courseId, courses, holesPlayed]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -266,6 +293,9 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
       // (from the global `courses` table via `student_courses`) would violate
       // that FK, so we save them as a name snapshot with course_id = null.
       const safeCourseId = selectedCourse?.is_shared ? null : (courseId || null);
+      // WHS: foto del slope/rating del tee elegido. Sin tee (o sin valores
+      // en el campo) se guardan NULLs y el trigger ignora la ronda.
+      const teeSnapshot = resolveTeeRating(selectedCourse, teeName);
 
       const payload = {
         student_id: studentId,
@@ -275,6 +305,8 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
         played_on: playedOn,
         holes_played: holesPlayed,
         course_par: coursePar,
+        slope: teeSnapshot.slope,
+        rating: teeSnapshot.rating,
         nine_side: holesPlayed === 9 ? nineSide : null,
         total_score: score,
         tournament_position: roundType === 'tournament' ? num(position) : null,
