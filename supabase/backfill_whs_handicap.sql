@@ -75,21 +75,28 @@ WHERE student_id = '36124ada-09fe-4aa4-9df7-6875d976264b'
 -- Paso 1a: cursos compartidos (course_id IS NULL + snapshot de nombre).
 -- Casa por tee_key(): 'BLANCAS' casa con 'White', 'ROJAS' con 'Red',
 -- 'NEGRAS' con 'Black', etc. Nombres duplicados en un curso (p. ej. El
--- Tinto tiene BLANCAS dos veces): se toma el primero con slope y rating.
+-- Tinto tiene BLANCAS dos veces, una por género): se prefiere el tee del
+-- género del alumno (profiles.gender; los tees con gender NULL valen para
+-- todos); si el género no se conoce, el primero con slope y rating, como
+-- antes. Solo se tocan rondas con slope IS NULL: para re-fotografiar una
+-- ronda ya resuelta hay que limpiar su slope/rating primero.
 WITH resolved AS (
   SELECT r.id AS round_id, t.slope, t.rating
   FROM public.golf_rounds r
+  LEFT JOIN public.profiles p ON p.id = r.student_id
   JOIN LATERAL (
     SELECT c.tees FROM public.courses c
     WHERE c.name = r.course_name_snapshot
     ORDER BY c.id LIMIT 1
   ) cc ON true
   JOIN LATERAL (
-    SELECT (e ->> 'slope')::numeric AS slope, (e ->> 'rating')::numeric AS rating
-    FROM jsonb_array_elements(cc.tees) e
-    WHERE public.tee_key(e ->> 'tee_name') = public.tee_key(r.tees)
-      AND (e ->> 'slope') IS NOT NULL
-      AND (e ->> 'rating') IS NOT NULL
+    SELECT (e.value ->> 'slope')::numeric AS slope, (e.value ->> 'rating')::numeric AS rating
+    FROM jsonb_array_elements(cc.tees) WITH ORDINALITY AS e(value, ord)
+    WHERE public.tee_key(e.value ->> 'tee_name') = public.tee_key(r.tees)
+      AND (e.value ->> 'slope') IS NOT NULL
+      AND (e.value ->> 'rating') IS NOT NULL
+      AND ((e.value ->> 'gender') IS NULL OR p.gender IS NULL OR (e.value ->> 'gender') = p.gender)
+    ORDER BY CASE WHEN (e.value ->> 'gender') = p.gender THEN 0 ELSE 1 END, e.ord
     LIMIT 1
   ) t ON true
   WHERE r.tees IS NOT NULL AND r.slope IS NULL AND r.course_id IS NULL

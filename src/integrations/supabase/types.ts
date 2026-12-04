@@ -1165,7 +1165,9 @@ export type Database = {
           penalties: number | null
           played_on: string
           putts: number | null
+          rating: number | null
           round_type: Database["public"]["Enums"]["round_type"]
+          slope: number | null
           student_id: string
           tees: string | null
           total_score: number
@@ -1199,7 +1201,9 @@ export type Database = {
           penalties?: number | null
           played_on: string
           putts?: number | null
+          rating?: number | null
           round_type?: Database["public"]["Enums"]["round_type"]
+          slope?: number | null
           student_id: string
           tees?: string | null
           total_score: number
@@ -1233,7 +1237,9 @@ export type Database = {
           penalties?: number | null
           played_on?: string
           putts?: number | null
+          rating?: number | null
           round_type?: Database["public"]["Enums"]["round_type"]
+          slope?: number | null
           student_id?: string
           tees?: string | null
           total_score?: number
@@ -2143,6 +2149,7 @@ export type Database = {
           email: string
           email_video_notifications: boolean
           full_name: string | null
+          gender: string | null
           ghin_last_updated: string | null
           ghin_number: string | null
           goals: string | null
@@ -2194,6 +2201,7 @@ export type Database = {
           email: string
           email_video_notifications?: boolean
           full_name?: string | null
+          gender?: string | null
           ghin_last_updated?: string | null
           ghin_number?: string | null
           goals?: string | null
@@ -2245,6 +2253,7 @@ export type Database = {
           email?: string
           email_video_notifications?: boolean
           full_name?: string | null
+          gender?: string | null
           ghin_last_updated?: string | null
           ghin_number?: string | null
           goals?: string | null

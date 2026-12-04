@@ -5,6 +5,8 @@ interface TeeInfo {
   tee_name: string;
   slope: number | null;
   rating: number | null;
+  /** Gender of this tee box when the API groups tees by gender; null when unknown (array/object forms). */
+  gender: 'male' | 'female' | null;
 }
 
 interface SearchResult {
@@ -67,6 +69,7 @@ function normaliseTees(raw: unknown): TeeInfo[] {
         tee_name: String(k),
         slope: pickNumber(v?.slope, v?.Slope, v?.slope_rating),
         rating: pickNumber(v?.rating, v?.Rating, v?.course_rating),
+        gender: null,
       }))
       .filter((t) => t.tee_name);
   }
@@ -77,6 +80,7 @@ function normaliseTees(raw: unknown): TeeInfo[] {
           pickString(t?.tee_name, t?.name, t?.tee, t?.color, t?.colour, t?.tee_color) ?? '',
         slope: pickNumber(t?.slope, t?.Slope, t?.slope_rating),
         rating: pickNumber(t?.rating, t?.Rating, t?.course_rating),
+        gender: null,
       }))
       .filter((t) => t.tee_name);
   }
@@ -87,12 +91,19 @@ function normaliseCourse(c: any, idx: number): SearchResult {
   const id =
     pickString(c?.id, c?.course_id, c?.uuid, c?._id, c?.external_id) ??
     `${pickString(c?.name, c?.course_name) ?? 'unknown'}-${idx}`;
-  // GolfCourseAPI returns tees grouped by gender: { male: [...], female: [...] }
-  let teesRaw: any = c?.tees ?? c?.tee_boxes ?? c?.tee_box ?? c?.teeBoxes;
+  // GolfCourseAPI returns tees grouped by gender: { male: [...], female: [...] }.
+  // Tag each tee with its gender (male first, female second) so the WHS calc
+  // and the round snapshot use the right set. Array/object forms keep gender null.
+  const teesRaw: any = c?.tees ?? c?.tee_boxes ?? c?.tee_box ?? c?.teeBoxes;
+  let tees: TeeInfo[];
   if (teesRaw && !Array.isArray(teesRaw) && (Array.isArray(teesRaw.male) || Array.isArray(teesRaw.female))) {
-    teesRaw = [...(teesRaw.male ?? []), ...(teesRaw.female ?? [])];
+    tees = [
+      ...normaliseTees(teesRaw.male ?? []).map((t) => ({ ...t, gender: 'male' as const })),
+      ...normaliseTees(teesRaw.female ?? []).map((t) => ({ ...t, gender: 'female' as const })),
+    ];
+  } else {
+    tees = normaliseTees(teesRaw);
   }
-  const tees = normaliseTees(teesRaw);
   // Compose course name from club_name + course_name when both exist
   const club = pickString(c?.club_name);
   const courseName = pickString(c?.course_name, c?.name);
@@ -214,6 +225,67 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+
+    // Refresh: re-fetch one stored course's tees from the API and update the
+    // shared `courses` row (gender-tagged tees). Used to backfill gender on
+    // courses added before tagging existed. Runs as the caller (RLS applies):
+    // only admins can UPDATE public.courses (policy "Admins can update
+    // courses" — has_role(auth.uid(), 'admin')). A non-admin caller gets
+    // 0 rows updated and a 403 here; a missing course also reports 0 rows.
+    const refreshExternalId =
+      typeof body?.refresh_external_id === 'string' ? body.refresh_external_id.trim() : '';
+    if (refreshExternalId) {
+      if (refreshExternalId.length > 100) {
+        return new Response(JSON.stringify({ error: 'refresh_external_id too long' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const apiKey = Deno.env.get('GOLF_COURSE_API_KEY');
+      if (!apiKey) {
+        return new Response(JSON.stringify({ error: 'GOLF_COURSE_API_KEY is not configured' }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const detail = await fetchCourseDetail(refreshExternalId, apiKey);
+      if (!detail || detail.tees.length === 0) {
+        return new Response(JSON.stringify({ error: 'Course detail not found or has no tees' }), {
+          status: 502,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const patch: { tees: TeeInfo[]; par?: number } = { tees: detail.tees };
+      if (detail.par != null) patch.par = detail.par;
+      const { data: updated, error: updErr } = await supabase
+        .from('courses')
+        .update(patch)
+        .eq('external_id', refreshExternalId)
+        .select('id');
+      if (updErr) {
+        console.error('lookup-golf-course refresh update error', updErr);
+        return new Response(JSON.stringify({ error: updErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      if (!updated || updated.length === 0) {
+        return new Response(
+          JSON.stringify({ error: 'Course not found or not allowed to update (admin only)' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          external_id: refreshExternalId,
+          tees: detail.tees,
+          par: detail.par ?? null,
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+
     const query = String(body?.query ?? '').trim();
     if (query.length < 2 || query.length > 100) {
       return new Response(JSON.stringify({ error: 'Query must be 2-100 chars' }), {

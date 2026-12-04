@@ -68,7 +68,7 @@ interface CourseRow {
   id: string;
   name: string;
   par: number;
-  tees?: { tee_name: string; slope: number | null; rating: number | null }[];
+  tees?: { tee_name: string; slope: number | null; rating: number | null; gender?: 'male' | 'female' | null }[];
   /** Cursos personales: slope/rating únicos del curso (suelen ser NULL). */
   slope?: number | null;
   rating?: number | null;
@@ -78,16 +78,26 @@ interface CourseRow {
 
 /** Foto del slope/rating del tee al guardar la ronda (WHS). Sin esto el
  * cálculo no puede usar la ronda si el campo cambia o se borra. Nombres de
- * tee duplicados (AMARILLAS hombre/mujer): se prefiere el que tiene valores;
- * si sigue ambiguo, el primero. Sin valores resolubles devuelve NULLs. */
+ * tee duplicados (AMARILLAS hombre/mujer): se prefiere el tee del género
+ * del alumno (los tees sin género valen para todos); si el campo no tiene
+ * ningún tee para ese género, se usa el otro con valores (fallback viejo,
+ * para no dejar la ronda sin valores). Sin valores resolubles devuelve NULLs. */
 function resolveTeeRating(
   course: CourseRow | undefined,
   teeName: string,
+  gender?: 'male' | 'female' | null,
 ): { slope: number | null; rating: number | null } {
   if (!course) return { slope: null, rating: null };
   if (course.is_shared) {
     const matches = (course.tees ?? []).filter((t) => t.tee_name === teeName);
+    // Tees del género del alumno primero (los sin género valen para todos).
+    const pool = gender
+      ? [...matches.filter((t) => t.gender === gender), ...matches.filter((t) => t.gender == null)]
+      : matches;
     const best =
+      pool.find((t) => t.slope != null && t.rating != null) ??
+      pool.find((t) => t.slope != null || t.rating != null) ??
+      pool[0] ??
       matches.find((t) => t.slope != null && t.rating != null) ??
       matches.find((t) => t.slope != null || t.rating != null) ??
       matches[0];
@@ -161,6 +171,23 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
       return [...shared, ...personal].sort((a, b) =>
         a.name.localeCompare(b.name),
       );
+    },
+    enabled: open,
+  });
+
+  // Género del alumno (WHS): el snapshot del tee debe usar el tee de su
+  // género cuando el campo tiene el mismo nombre duplicado (hombre/mujer).
+  // Si la lectura falla o no hay género, se comporta como antes.
+  const { data: studentGender = null } = useQuery({
+    queryKey: ['student-gender', studentId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('gender')
+        .eq('id', studentId)
+        .maybeSingle();
+      if (error || !data) return null;
+      return data.gender === 'male' || data.gender === 'female' ? data.gender : null;
     },
     enabled: open,
   });
@@ -293,9 +320,10 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
       // (from the global `courses` table via `student_courses`) would violate
       // that FK, so we save them as a name snapshot with course_id = null.
       const safeCourseId = selectedCourse?.is_shared ? null : (courseId || null);
-      // WHS: foto del slope/rating del tee elegido. Sin tee (o sin valores
-      // en el campo) se guardan NULLs y el trigger ignora la ronda.
-      const teeSnapshot = resolveTeeRating(selectedCourse, teeName);
+      // WHS: foto del slope/rating del tee elegido, del género del alumno.
+      // Sin tee (o sin valores en el campo) se guardan NULLs y el trigger
+      // ignora la ronda.
+      const teeSnapshot = resolveTeeRating(selectedCourse, teeName, studentGender);
 
       const payload = {
         student_id: studentId,
@@ -499,8 +527,20 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
 
           {(() => {
             const sel = courses.find((c) => c.id === courseId);
-            const teeOptions = sel?.tees?.filter((t) => t.tee_name) ?? [];
+            const allTees = sel?.tees?.filter((t) => t.tee_name) ?? [];
+            // Con género conocido solo se muestran los tees de ese género
+            // (más los sin género): un mismo nombre nunca aparece dos veces
+            // y el snapshot no puede tomar el tee equivocado. Sin género se
+            // muestran todos, con "— Damas" / "— Caballeros" en los duplicados.
+            const filtered = studentGender
+              ? allTees.filter((t) => t.gender == null || t.gender === studentGender)
+              : allTees;
+            const teeOptions = filtered.length > 0 ? filtered : allTees;
             if (teeOptions.length === 0) return null;
+            const isDuplicated = (name: string) =>
+              allTees.filter((t) => t.tee_name === name).length > 1;
+            const genderLabel = (g: 'male' | 'female' | null | undefined) =>
+              g === 'female' ? ' — Damas' : g === 'male' ? ' — Caballeros' : '';
             return (
               <div className="space-y-1.5">
                 <Label className="text-ivory/70 text-xs">{t('prozone2.logRound.teeBox')}</Label>
@@ -509,9 +549,10 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
                     <SelectValue placeholder={t('prozone2.logRound.selectTee')} />
                   </SelectTrigger>
                   <SelectContent>
-                    {teeOptions.map((t) => (
-                      <SelectItem key={t.tee_name} value={t.tee_name}>
+                    {teeOptions.map((t, i) => (
+                      <SelectItem key={`${t.tee_name}-${t.gender ?? 'x'}-${i}`} value={t.tee_name}>
                         {t.tee_name}
+                        {isDuplicated(t.tee_name) ? genderLabel(t.gender) : ''}
                         {t.rating != null && ` · ${t.rating}`}
                         {t.slope != null && ` / ${t.slope}`}
                       </SelectItem>
