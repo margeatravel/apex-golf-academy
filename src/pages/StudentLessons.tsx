@@ -887,6 +887,9 @@ export default function StudentLessons() {
     const total = pkg.package_size ?? used + remaining;
     const progressPct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
     const isActive = !!pkg.is_active && remaining > 0;
+    const balance = Number(pkg.price || 0) - Number(pkg.amount_paid || 0);
+    // Saldo pendiente (5 dic 2026): solo el dueño del paquete, solo cuando debe algo.
+    const showBalance = !pkg.isShared && balance > 0 && pkg.payment_status !== 'paid';
 
     return (
       <div className="glass-card overflow-hidden mb-3" style={{ borderRadius: 16 }}>
@@ -953,6 +956,11 @@ export default function StudentLessons() {
             <p className="text-[10px] text-ivory/40 mt-2">
               {t('ui.studentLessons.paid')} {fmtMXN(Number(pkg.amount_paid))}
               {pkg.payment_date ? ` · ${pkg.payment_date}` : ''}
+            </p>
+          )}
+          {showBalance && (
+            <p className="text-[10px] mt-1 font-semibold" style={{ color: '#F0C040' }}>
+              {t('ui.studentLessons.pendingBalance')} {fmtMXN(balance)}
             </p>
           )}
         </button>

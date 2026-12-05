@@ -49,6 +49,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useStudentPreview } from '@/contexts/StudentPreviewContext';
 import { getTierTheme } from '@/lib/tierTheme';
 import { computePackageProgress } from '@/lib/lessonPackageUsage';
+import { fmtMXN } from '@/lib/formatCurrency';
 import {
   useSharedPackageIds,
   useSharedPackageMemberNames,
@@ -373,6 +374,16 @@ export default function StudentDashboard() {
         (activePackageLessons as any[]).filter((l) => l.package_id === selectedActivePackage.id),
       )
     : null;
+
+  // Saldo pendiente del paquete activo (5 dic 2026): solo el dueño, solo cuando debe algo.
+  const selectedPackageBalance = selectedActivePackage
+    ? Number(selectedActivePackage.price || 0) - Number(selectedActivePackage.amount_paid || 0)
+    : 0;
+  const showSelectedPackageBalance =
+    !!selectedActivePackage &&
+    selectedActivePackage.user_id === profile?.id &&
+    selectedPackageBalance > 0 &&
+    selectedActivePackage.payment_status !== 'paid';
 
   // Loose (individual) lessons taken — not attached to any package.
   // Admin criteria: completed / no_show with lesson_date ≤ today.
@@ -1073,6 +1084,11 @@ export default function StudentDashboard() {
                   {sharedWithLabel ? ` · ${sharedWithLabel}` : ''}
                   {looseTakenLessons > 0 ? ` · ${looseTakenLessons} ${looseTakenLessons === 1 ? t('dashboard.looseLesson') : t('dashboard.looseLessons')}` : ''}
                 </span>
+                {showSelectedPackageBalance && (
+                  <span className="block text-[11px] mt-0.5 font-semibold truncate" style={{ color: '#F0C040' }}>
+                    {t('ui.studentLessons.pendingBalance')} {fmtMXN(selectedPackageBalance)}
+                  </span>
+                )}
               </span>
             </>
           ) : (
