@@ -41,6 +41,7 @@ import { InstallAppButton } from '@/components/InstallAppButton';
 import { MyChildrenCard } from '@/components/MyChildrenCard';
 import { PrioritySpotInfoModal } from '@/components/PrioritySpotInfoModal';
 import { MyRecurringSchedulePanel } from '@/components/MyRecurringSchedulePanel';
+import { RankingHomeCard } from '@/components/RankingHomeCard';
 import { toast } from 'sonner';
 import { PaymentMethodSelector } from '@/components/PaymentMethodSelector';
 import { getStaffLandingRoute } from '@/lib/staffLanding';
@@ -1099,6 +1100,9 @@ export default function StudentDashboard() {
           )}
           <ChevronRight className="h-4 w-4 text-ivory/50 shrink-0" />
         </Link>
+
+        {/* ── RANKING · JUNIOR GOLF SERIES (tarjeta compacta — 5 dic 2026) ── */}
+        <RankingHomeCard />
 
         {/* ── MIS VIDEOS (tarjeta grande — Inicio v4) ── */}
         <Link

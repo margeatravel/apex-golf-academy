@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Menu, X, Users, Calendar, BarChart3, User, LogOut, UserCog, GraduationCap, BookOpen, CircleDot, CreditCard, DollarSign, Upload, LinkIcon, Settings, Sparkles, Star, ShieldCheck, Trophy, Hash, Copy, Check, Loader2, Share2 } from 'lucide-react';
+import { Menu, X, Users, Calendar, BarChart3, User, LogOut, UserCog, GraduationCap, BookOpen, CircleDot, CreditCard, DollarSign, Upload, LinkIcon, Settings, Sparkles, Star, ShieldCheck, Trophy, Medal, Hash, Copy, Check, Loader2, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Separator } from '@/components/ui/separator';
@@ -358,6 +358,13 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
                     <Trophy className="h-5 w-5 text-gold-accent" />
                     <span className="font-medium">{t('nav.gamificationScPoints')}</span>
                   </button>
+                  {/* Ranking · Junior Golf Series (5 dic 2026) — solo el admin. */}
+                  {isAdmin && (
+                    <button onClick={() => handleNavigation('/admin/ranking')} className={`flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
+                      <Medal className="h-5 w-5 text-gold-accent" />
+                      <span className="font-medium">Ranking</span>
+                    </button>
+                  )}
                   {isCoachRole && !isAdmin && (
                     <button onClick={() => handleNavigation('/admin/profile')} className={`flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
                       <User className="h-5 w-5 text-ivory/50" />

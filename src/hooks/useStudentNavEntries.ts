@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  Home, Calendar, Video, Star, TrendingUp, Sparkles, User, CalendarPlus, Users,
+  Home, Calendar, Video, Star, TrendingUp, Sparkles, User, CalendarPlus, Users, Trophy,
 } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 
@@ -35,6 +35,8 @@ export function useStudentNavEntries() {
   const entries: StudentNavItem[] = [
     { label: t('misc.navHome'), Icon: Home, onClick: () => navigate('/dashboard'), active: isActive('/dashboard') },
     { label: t('misc.navMyLessons'), Icon: Calendar, onClick: () => navigate('/lessons'), active: isActive('/lessons') },
+    // Ranking · Junior Golf Series (5 dic 2026): entre Mis Clases y Pro Zone.
+    { label: t('misc.navRanking'), Icon: Trophy, onClick: () => navigate('/ranking'), active: isActive('/ranking'), color: GOLD },
     { label: t('misc.navVideos'), Icon: Video, onClick: () => navigate('/videos'), active: isActive('/videos') },
     // Pro Zone is a top-level section for every plan. Viewers without access
     // land on the existing locked/teaser state inside the page itself.

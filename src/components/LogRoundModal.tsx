@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import {
@@ -62,9 +62,18 @@ interface LogRoundModalProps {
     nine_side?: 'front' | 'back' | null;
   } | null;
   onSaved?: () => void;
+  /** Ranking · Junior Golf Series: cuando viene, la ronda queda ligada a
+   * esa jugada y el formulario se simplifica (campo fijo, sin tipo). */
+  tournamentRoundId?: string | null;
+  /** Campo fijo de la jugada (Puerto Cancún): se muestra bloqueado. */
+  lockedCourse?: CourseRow | null;
+  /** Handicap asignado al inicio de la gira (fijo toda la temporada). */
+  assignedHandicap?: number | null;
+  /** Fecha por defecto (la fecha de la jugada). */
+  defaultPlayedOn?: string;
 }
 
-interface CourseRow {
+export interface CourseRow {
   id: string;
   name: string;
   par: number;
@@ -106,10 +115,13 @@ function resolveTeeRating(
   return { slope: course.slope ?? null, rating: course.rating ?? null };
 }
 
-export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }: LogRoundModalProps) {
+export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved, tournamentRoundId, lockedCourse, assignedHandicap, defaultPlayedOn }: LogRoundModalProps) {
   const { t } = useLanguage();
   const qc = useQueryClient();
   const isEdit = !!round;
+  // Modo torneo (Ranking): el score se sube con esta misma función, solo
+  // el total, con el campo fijo y el handicap asignado de la gira.
+  const isTournament = tournamentRoundId != null;
 
   const [courseId, setCourseId] = useState<string>('');
   const [roundType, setRoundType] = useState<'practice' | 'tournament'>('practice');
@@ -175,7 +187,15 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
     enabled: open,
   });
 
-  // Género del alumno (WHS): el snapshot del tee debe usar el tee de su
+  // Con campo bloqueado (torneo), el campo de la jugada va primero aunque
+  // el alumno no lo tenga en sus cursos.
+  const courseOptions = useMemo(
+    () =>
+      lockedCourse
+        ? [lockedCourse, ...courses.filter((c) => c.id !== lockedCourse.id)]
+        : courses,
+    [courses, lockedCourse],
+  );
   // género cuando el campo tiene el mismo nombre duplicado (hombre/mujer).
   // Si la lectura falla o no hay género, se comporta como antes.
   const { data: studentGender = null } = useQuery({
@@ -195,9 +215,10 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
   // Reset / pre-fill when opened
   useEffect(() => {
     if (!open) return;
-    setMode(round ? 'full' : null);
+    // En torneo no se pregunta el modo: siempre "rápido" (solo el total).
+    setMode(round ? 'full' : isTournament ? 'quick' : null);
     if (round) {
-      setCourseId(round.course_id ?? '');
+      setCourseId(lockedCourse?.id ?? round.course_id ?? '');
       setTeeName(round.tees ?? '');
       setRoundType(round.round_type);
       setPlayedOn(round.played_on);
@@ -219,9 +240,9 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
       setBogeys(round.bogeys != null ? String(round.bogeys) : '');
       setDoublesPlus(round.doubles_plus != null ? String(round.doubles_plus) : '');
     } else {
-      setCourseId('');
-      setRoundType('practice');
-      setPlayedOn(new Date().toISOString().slice(0, 10));
+      setCourseId(lockedCourse?.id ?? '');
+      setRoundType(isTournament ? 'tournament' : 'practice');
+      setPlayedOn(defaultPlayedOn ?? new Date().toISOString().slice(0, 10));
       setHolesPlayed(18);
       setCoursePar(72);
       setNineSide('front');
@@ -240,22 +261,24 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
       setBogeys('');
       setDoublesPlus('');
     }
-  }, [open, round]);
+  }, [open, round, isTournament, lockedCourse, defaultPlayedOn]);
 
   // Auto-fill par from selected course
   useEffect(() => {
     if (!courseId) return;
-    const c = courses.find((x) => x.id === courseId);
+    const c = courseOptions.find((x) => x.id === courseId);
     if (c) {
       setCoursePar(holesPlayed === 9 ? Math.round(c.par / 2) : c.par);
       // Al editar se conserva el tee de la ronda; al cambiar de campo se resetea.
-      if (courseId !== round?.course_id) setTeeName('');
+      // Con campo bloqueado (torneo) se compara con el campo bloqueado, no
+      // con round.course_id (que es null en campos compartidos).
+      if (courseId !== (lockedCourse?.id ?? round?.course_id)) setTeeName('');
     }
-  }, [courseId, courses, holesPlayed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [courseId, courseOptions, holesPlayed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // When toggling 9/18, recompute default par from the selected course
   useEffect(() => {
-    const c = courses.find((x) => x.id === courseId);
+    const c = courseOptions.find((x) => x.id === courseId);
     if (!c) return;
     setCoursePar(holesPlayed === 9 ? Math.round(c.par / 2) : c.par);
   }, [holesPlayed]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -307,7 +330,7 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
       return;
     }
 
-    const selectedCourse = courses.find((c) => c.id === courseId);
+    const selectedCourse = courseOptions.find((c) => c.id === courseId);
     const courseName = selectedCourse?.name?.trim();
     if (!courseName) {
       toast.error(t('prozone2.logRound.errPickCourse'));
@@ -362,6 +385,9 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
             }),
         weather: null,
         tees: teeName || null,
+        // Solo se toca en modo torneo: en rondas normales el campo se deja
+        // como está (no se desliga nada al editar).
+        ...(isTournament ? { tournament_round_id: tournamentRoundId } : {}),
         par3_avg: null,
         par4_avg: null,
         par5_avg: null,
@@ -387,6 +413,7 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
       }
       qc.invalidateQueries({ queryKey: ['golf-rounds', studentId] });
       qc.invalidateQueries({ queryKey: ['admin-golf-rounds', studentId] });
+      qc.invalidateQueries({ queryKey: ['ranking'] });
       onOpenChange(false);
       onSaved?.();
     } catch (err: any) {
@@ -440,7 +467,8 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
               {t(mode === 'quick' ? 'prozone2.logRound.modeQuick' : 'prozone2.logRound.modeFull')} · {t('prozone2.logRound.changeMode')}
             </button>
           )}
-          {/* Type toggle */}
+          {/* Type toggle (en torneo siempre es tipo torneo) */}
+          {!isTournament && (
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -467,8 +495,9 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
               {t('prozone2.logRound.tournament')}
             </button>
           </div>
+          )}
 
-          {roundType === 'tournament' && (
+          {roundType === 'tournament' && !isTournament && (
             <div className="space-y-1.5">
               <Label htmlFor="t-pos" className="text-ivory/70 text-xs">{t('prozone2.logRound.positionLabel')}</Label>
               <Input
@@ -487,12 +516,12 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
 
           <div className="space-y-1.5">
             <Label className="text-ivory/70 text-xs">{t('prozone2.logRound.courseLabel')}</Label>
-            <Select value={courseId} onValueChange={setCourseId}>
+            <Select value={courseId} onValueChange={setCourseId} disabled={!!lockedCourse}>
               <SelectTrigger className="bg-white/5 border-white/10 text-ivory">
-                <SelectValue placeholder={courses.length ? t('prozone2.logRound.selectCourse') : t('prozone2.logRound.noCoursesYet')} />
+                <SelectValue placeholder={courseOptions.length ? t('prozone2.logRound.selectCourse') : t('prozone2.logRound.noCoursesYet')} />
               </SelectTrigger>
               <SelectContent>
-                {courses.map((c) => (
+                {courseOptions.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
                     {c.name} (Par {c.par})
                   </SelectItem>
@@ -514,7 +543,7 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
                 </div>
               </SelectContent>
             </Select>
-            {courses.length === 0 && (
+            {courseOptions.length === 0 && (
               <button
                 type="button"
                 onClick={() => setCoursesModalOpen(true)}
@@ -526,7 +555,7 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
           </div>
 
           {(() => {
-            const sel = courses.find((c) => c.id === courseId);
+            const sel = courseOptions.find((c) => c.id === courseId);
             const allTees = sel?.tees?.filter((t) => t.tee_name) ?? [];
             // Con género conocido solo se muestran los tees de ese género
             // (más los sin género): un mismo nombre nunca aparece dos veces
@@ -670,6 +699,18 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved }:
               </div>
             </div>
           </div>
+
+          {/* Handicap asignado de la gira + neto en vivo (solo en torneo) */}
+          {isTournament && assignedHandicap != null && (
+            <div className="flex items-center justify-between rounded-md border border-gold-accent/40 bg-gold-accent/10 px-3 py-2.5 text-sm">
+              <span className="text-ivory/70">
+                {t('ranking.hcAssigned')}: <span className="text-ivory font-semibold">{assignedHandicap}</span>
+              </span>
+              <span className="text-ivory">
+                {t('ranking.net')}: <span className="text-gold-accent font-bold">{!isNaN(score) ? score - assignedHandicap : '—'}</span>
+              </span>
+            </div>
+          )}
 
           {mode === 'full' && (<>
           <div className="grid grid-cols-2 gap-3">

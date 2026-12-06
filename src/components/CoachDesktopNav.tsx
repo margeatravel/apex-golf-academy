@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import {
   Users, Calendar, DollarSign, BarChart3, Video, Settings, LogOut,
-  GraduationCap, UserCog, Copy, ExternalLink, LinkIcon, ChevronDown, CreditCard, Sparkles, Star, ShieldCheck, CalendarCheck, Clock, User
+  GraduationCap, UserCog, Copy, ExternalLink, LinkIcon, ChevronDown, CreditCard, Sparkles, Star, ShieldCheck, CalendarCheck, Clock, User, Trophy
 } from 'lucide-react';
 import { replayTour } from '@/components/GuidedTour';
 import { Button } from '@/components/ui/button';
@@ -42,6 +42,9 @@ const navItems = [
   { labelKey: 'admin.navStripe',      path: '/admin/stripe-payments',    icon: CreditCard,  scope: 'stripe_payments' as const },
   { labelKey: 'admin.navAnalysis',    path: '/admin/analysis-requests',  icon: BarChart3,   scope: 'analysis_requests' as const },
   { labelKey: 'admin.navProZone',     path: '/admin/pro-zone',           icon: Star,        scope: 'pro_zone' as const },
+  // Ranking · Junior Golf Series (5 dic 2026). Scope 'students': el admin
+  // lo ve; los coaches socios no (no está en COACH_ONLY_SCOPES).
+  { labelKey: 'admin.navRanking',     path: '/admin/ranking',           icon: Trophy,      scope: 'students' as const },
   { labelKey: 'admin.navSettings',    path: '/admin/settings',           icon: Settings,    scope: 'settings' as const },
 ];
 

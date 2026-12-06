@@ -1172,6 +1172,7 @@ export type Database = {
           tees: string | null
           total_score: number
           tournament_position: number | null
+          tournament_round_id: string | null
           up_downs_attempted: number | null
           up_downs_converted: number | null
           updated_at: string
@@ -1208,6 +1209,7 @@ export type Database = {
           tees?: string | null
           total_score: number
           tournament_position?: number | null
+          tournament_round_id?: string | null
           up_downs_attempted?: number | null
           up_downs_converted?: number | null
           updated_at?: string
@@ -1244,6 +1246,7 @@ export type Database = {
           tees?: string | null
           total_score?: number
           tournament_position?: number | null
+          tournament_round_id?: string | null
           up_downs_attempted?: number | null
           up_downs_converted?: number | null
           updated_at?: string
@@ -1255,6 +1258,13 @@ export type Database = {
             columns: ["course_id"]
             isOneToOne: false
             referencedRelation: "golf_courses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "golf_rounds_tournament_round_id_fkey"
+            columns: ["tournament_round_id"]
+            isOneToOne: false
+            referencedRelation: "tournament_rounds"
             referencedColumns: ["id"]
           },
         ]
@@ -3289,6 +3299,122 @@ export type Database = {
           new_trial_ends_at?: string | null
           old_trial_ends_at?: string | null
           student_id?: string
+        }
+        Relationships: []
+      }
+      tournament_entries: {
+        Row: {
+          assigned_handicap: number | null
+          category: string | null
+          created_at: string
+          id: string
+          player_name: string
+          round_id: string
+          status: string
+          student_id: string
+        }
+        Insert: {
+          assigned_handicap?: number | null
+          category?: string | null
+          created_at?: string
+          id?: string
+          player_name: string
+          round_id: string
+          status?: string
+          student_id: string
+        }
+        Update: {
+          assigned_handicap?: number | null
+          category?: string | null
+          created_at?: string
+          id?: string
+          player_name?: string
+          round_id?: string
+          status?: string
+          student_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tournament_entries_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "tournament_rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tournament_entries_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tournament_rounds: {
+        Row: {
+          course_name: string
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          round_date: string
+          season_id: string
+        }
+        Insert: {
+          course_name?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          round_date: string
+          season_id: string
+        }
+        Update: {
+          course_name?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          round_date?: string
+          season_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tournament_rounds_season_id_fkey"
+            columns: ["season_id"]
+            isOneToOne: false
+            referencedRelation: "tournament_seasons"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tournament_seasons: {
+        Row: {
+          course_name: string
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          status: string
+          year: number
+        }
+        Insert: {
+          course_name?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          status?: string
+          year?: number
+        }
+        Update: {
+          course_name?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          status?: string
+          year?: number
         }
         Relationships: []
       }

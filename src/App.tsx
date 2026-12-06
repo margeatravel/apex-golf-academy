@@ -37,6 +37,8 @@ import StudentAiCoach from "./pages/StudentAiCoach";
 import StudentHighlights from "./pages/StudentHighlights";
 import FamilyChildView from "./pages/FamilyChildView";
 import StudentFamily from "./pages/StudentFamily";
+import StudentRanking from "./pages/StudentRanking";
+import AdminRanking from "./pages/AdminRanking";
 import VideoUpload from "./pages/VideoUpload";
 import PlanSelectionPage from "./pages/PlanSelectionPage";
 import StudentFixedSchedule from "./pages/StudentFixedSchedule";
@@ -260,6 +262,12 @@ const App = () => (
                 <ProZoneGate><ProZoneCategory /></ProZoneGate>
               </ProtectedRoute>
             } />
+            {/* Ranking · Junior Golf Series (5 dic 2026) */}
+            <Route path="/ranking" element={
+              <ProtectedRoute requireStudent>
+                <StudentRanking />
+              </ProtectedRoute>
+            } />
             <Route path="/notifications" element={
               <ProtectedRoute>
                 <Notifications />
@@ -381,6 +389,12 @@ const App = () => (
             <Route path="/admin/pro-zone" element={
               <ProtectedRoute requirePermission="pro_zone">
                 <AdminProZone />
+              </ProtectedRoute>
+            } />
+            {/* Ranking · Junior Golf Series — gestión del coach (5 dic 2026) */}
+            <Route path="/admin/ranking" element={
+              <ProtectedRoute requireAdmin>
+                <AdminRanking />
               </ProtectedRoute>
             } />
             <Route path="/admin/family" element={
