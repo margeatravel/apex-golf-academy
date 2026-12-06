@@ -58,6 +58,29 @@ const weightOf = (t?: string | null) =>
 const sortKey = (l: any) =>
   `${l.lesson_date}|${String(l.lesson_time || "00:00").slice(0, 5)}|${l.id}`;
 
+// Best-effort admin email when a student confirms (Santiago, 6 dic 2026).
+// Never breaks the confirm: failures are logged and swallowed.
+async function notifyLessonConfirmed(args: {
+  studentName?: string;
+  studentEmail?: string;
+  lessonDate?: string;
+  lessonTime?: string;
+  lessonType?: string;
+}) {
+  try {
+    const url = Deno.env.get("SUPABASE_URL");
+    const anon = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!url || !anon) return;
+    await fetch(`${url}/functions/v1/notify-admin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${anon}` },
+      body: JSON.stringify({ eventType: "lesson_confirmed", ...args }),
+    });
+  } catch (e) {
+    console.warn("confirm-attendance: notify-admin failed", e);
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
@@ -219,6 +242,7 @@ Deno.serve(async (req) => {
       const byId = new Map<string, any>(lessonViews.map((l: any) => [l.id, l]));
       const updated: string[] = [];
       const errors: Array<{ lesson_id: string; error: string }> = [];
+      const notifiedConfirmed = new Set<string>();
 
       for (const r of responses) {
         const lessonId = String(r?.lesson_id || "");
@@ -269,6 +293,21 @@ Deno.serve(async (req) => {
               .update({ status: "scheduled" })
               .eq("id", lessonId)
               .eq("status", "cancelled");
+          }
+          // Notify the admin only when the stored status CHANGES to
+          // confirmed (first answer, or changed their mind after declining).
+          // Re-submitting the same "confirmed" answer sends nothing.
+          // (Placed here, after the re-activation logic: a clash error above
+          // skips the update, so it never notifies either.)
+          if (status === "confirmed" && view.response !== "confirmed" && !notifiedConfirmed.has(lessonId)) {
+            notifiedConfirmed.add(lessonId);
+            await notifyLessonConfirmed({
+              studentName: profile?.full_name || undefined,
+              studentEmail: profile?.email || undefined,
+              lessonDate: view.lesson_date,
+              lessonTime: view.lesson_time,
+              lessonType: view.lesson_type,
+            });
           }
           updated.push(lessonId);
         } catch (e: any) {

@@ -11,7 +11,10 @@
 //     stays true, the default — no config.toml entry needed).
 //   - Single lesson per call (the pop-up shows one class at a time).
 //   - No weekly_confirmation_tokens update (that belongs to the email flow).
-// No emails, no notifications, no other side effects. Students cannot write
+// On a NEW confirm (first answer, or changed mind after declining) it
+// notifies the admin once via notify-admin (event lesson_confirmed); declines
+// never notify (they still appear in the Sunday summary). The email is
+// best-effort and never breaks the confirm. Students cannot write
 // lesson_confirmations directly (RLS is select-only for them), so the write
 // must go through this function with the service role.
 
@@ -48,6 +51,29 @@ function nowTimeInCancun(): string {
   const h = parts.find((p) => p.type === "hour")!.value;
   const m = parts.find((p) => p.type === "minute")!.value;
   return `${h}:${m}`;
+}
+
+// Best-effort admin email when a student confirms (Santiago, 6 dic 2026).
+// Never breaks the confirm: failures are logged and swallowed.
+async function notifyLessonConfirmed(args: {
+  studentName?: string;
+  studentEmail?: string;
+  lessonDate?: string;
+  lessonTime?: string;
+  lessonType?: string;
+}) {
+  try {
+    const url = Deno.env.get("SUPABASE_URL");
+    const anon = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!url || !anon) return;
+    await fetch(`${url}/functions/v1/notify-admin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${anon}` },
+      body: JSON.stringify({ eventType: "lesson_confirmed", ...args }),
+    });
+  } catch (e) {
+    console.warn("confirm-lesson: notify-admin failed", e);
+  }
 }
 
 Deno.serve(async (req) => {
@@ -114,6 +140,17 @@ Deno.serve(async (req) => {
       return json({ success: false, error: "Lesson already started" }, 400);
     }
 
+    // Previous answer (dedup): only notify the admin when the stored status
+    // CHANGES to confirmed — first answer, or changed their mind after
+    // declining. Re-submitting the same "confirmed" answer sends nothing.
+    const { data: prevRow } = await service
+      .from("lesson_confirmations")
+      .select("status")
+      .eq("lesson_id", lessonId)
+      .eq("student_id", studentId)
+      .maybeSingle();
+    const prevStatus = prevRow?.status ?? null;
+
     const { error: upErr } = await service
       .from("lesson_confirmations")
       .upsert(
@@ -149,6 +186,25 @@ Deno.serve(async (req) => {
         .update({ status: "scheduled" })
         .eq("id", lessonId)
         .eq("status", "cancelled");
+    }
+
+    // Admin email on a NEW confirm only (Santiago, 6 dic 2026). Declines do
+    // not notify; they still appear in the Sunday summary. (Placed here,
+    // after the re-activation logic: a clash error above returns early, so
+    // it never notifies either.)
+    if (status === "confirmed" && prevStatus !== "confirmed") {
+      const { data: profile } = await service
+        .from("profiles")
+        .select("full_name, email")
+        .eq("id", studentId)
+        .maybeSingle();
+      await notifyLessonConfirmed({
+        studentName: profile?.full_name || undefined,
+        studentEmail: profile?.email || undefined,
+        lessonDate: lesson.lesson_date,
+        lessonTime: lesson.lesson_time,
+        lessonType: lesson.lesson_type,
+      });
     }
 
     return json({ success: true });

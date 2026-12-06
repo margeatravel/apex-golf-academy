@@ -62,6 +62,31 @@ function fmtDateTimeCancun(input?: string | Date): string {
   }) + " (Cancún)";
 }
 
+// Short Spanish date for admin subjects, e.g. "mar 8 dic". Hardcoded
+// Spanish abbreviations (no locale dependency) from the Cancún wall-clock date.
+function fmtDateShortEs(input?: string): string {
+  if (!input) return "";
+  let d: Date;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(input)) {
+    d = new Date(`${input}T12:00:00-05:00`);
+  } else {
+    d = new Date(input);
+  }
+  if (isNaN(d.getTime())) return input;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: TZ,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || "";
+  const wdMap: Record<string, string> = { sun: "dom", mon: "lun", tue: "mar", wed: "mié", thu: "jue", fri: "vie", sat: "sáb" };
+  const monMap: Record<string, string> = { jan: "ene", feb: "feb", mar: "mar", apr: "abr", may: "may", jun: "jun", jul: "jul", aug: "ago", sep: "sep", oct: "oct", nov: "nov", dec: "dic" };
+  const wd = wdMap[get("weekday").replace(".", "").toLowerCase()] || get("weekday");
+  const mon = monMap[get("month").replace(".", "").toLowerCase()] || get("month");
+  return `${wd} ${get("day")} ${mon}`;
+}
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -80,7 +105,8 @@ type EventType =
   | "video_uploaded_for_analysis"
   | "package_purchased"
   | "recurring_schedule_created"
-  | "weekly_attendance_summary";
+  | "weekly_attendance_summary"
+  | "lesson_confirmed";
 
 interface NotifyPayload {
   eventType: EventType;
@@ -410,6 +436,24 @@ function build(p: NotifyPayload): BuildResult {
           (weeks ? cardRow("Generated", weeks) : ""),
         ctaText: "View Schedule",
         ctaHref: `${APP_URL}/admin/recurring-schedules`,
+      };
+    }
+    case "lesson_confirmed": {
+      const dateLabel = fmtDateShortEs(p.lessonDate);
+      const timeLabel = fmtTimeCancun(p.lessonTime);
+      return {
+        subject: `${name} confirmó su clase del ${dateLabel}, ${timeLabel}`.trim(),
+        icon: "✅",
+        title: "Clase confirmada",
+        subtitle: `${name} confirmó que viene a su clase`,
+        detailsHtml:
+          cardRow("Alumno", name) +
+          cardRow("Email", p.studentEmail || "") +
+          cardRow("Fecha", fmtDateCancun(p.lessonDate) || "—") +
+          cardRow("Hora", timeLabel || "—") +
+          cardRow("Tipo", p.lessonType || "—"),
+        ctaText: "Ver calendario",
+        ctaHref: `${APP_URL}/admin/calendar`,
       };
     }
     case "weekly_attendance_summary": {
