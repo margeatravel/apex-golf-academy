@@ -288,6 +288,18 @@ export const translations = {
       rewardReadyEmoji: '🎁 Reward ready! Tap to redeem.',
     },
 
+    // ── In-app class confirmation pop-up (6 dic 2026) ─────────────────
+    confirmClassPopup: {
+      title: 'Confirm your class?',
+      confirm: 'Yes, I confirm',
+      decline: "I can't make it",
+      withCoach: 'with {name}',
+      dismissNote: 'If you close it with the X, your class stays scheduled.',
+      confirmedToast: 'Class confirmed. See you there!',
+      declinedToast: 'Class cancelled — the spot is free now.',
+      errorToast: 'Could not save. Please try again.',
+    },
+
     // ── Ranking · Junior Golf Series (5 dic 2026) ─────────────────────
     ranking: {
       title: 'Ranking',
@@ -1436,6 +1448,18 @@ export const translations = {
       perLessonShort: 'por clase',
       subscribeArrow: 'Suscribirse →',
       rewardReadyEmoji: '🎁 ¡Recompensa lista! Toca para canjear.',
+    },
+
+    // ── Pop-up de confirmación de clase en la app (6 dic 2026) ────────
+    confirmClassPopup: {
+      title: '¿Confirmas tu clase?',
+      confirm: 'Sí, confirmo',
+      decline: 'No puedo ir',
+      withCoach: 'con {name}',
+      dismissNote: 'Si la cierras con la X, tu clase sigue agendada.',
+      confirmedToast: 'Clase confirmada. ¡Nos vemos ahí!',
+      declinedToast: 'Clase cancelada — el lugar quedó libre.',
+      errorToast: 'No se pudo guardar. Inténtalo de nuevo.',
     },
 
     // ── Ranking · Junior Golf Series (5 dic 2026) ─────────────────────

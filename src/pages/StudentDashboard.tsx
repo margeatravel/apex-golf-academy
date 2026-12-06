@@ -42,6 +42,7 @@ import { MyChildrenCard } from '@/components/MyChildrenCard';
 import { PrioritySpotInfoModal } from '@/components/PrioritySpotInfoModal';
 import { MyRecurringSchedulePanel } from '@/components/MyRecurringSchedulePanel';
 import { RankingHomeCard } from '@/components/RankingHomeCard';
+import { ConfirmClassPopup } from '@/components/ConfirmClassPopup';
 import { toast } from 'sonner';
 import { PaymentMethodSelector } from '@/components/PaymentMethodSelector';
 import { getStaffLandingRoute } from '@/lib/staffLanding';
@@ -1515,6 +1516,11 @@ export default function StudentDashboard() {
         recurringSlots={recurringSlots}
         upcomingLessons={upcomingLessons}
       />
+
+      {/* In-app class confirmation pop-up (6 dic 2026): next class today or
+          tomorrow. Never in coach "View as student" preview (writes are
+          blocked there) or in demo mode (gated inside the component). */}
+      {!isPreview && <ConfirmClassPopup studentId={profile?.id ?? null} />}
 
 
       {/* Individual Lesson Confirmation Modal (kept for back-compat) */}
