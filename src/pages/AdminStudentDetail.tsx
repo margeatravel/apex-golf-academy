@@ -1429,7 +1429,7 @@ export default function AdminStudentDetail() {
           _source: 'videos',
           _effective_date: v.lessons?.lesson_date ? `${v.lessons.lesson_date}T12:00:00` : v.upload_date,
         })),
-        ...(media || []).map((m: any) => ({
+        ...(media || []).filter((m: any) => m.file_type !== 'pdf').map((m: any) => ({
           ...m,
           _source: 'media',
           upload_date: m.uploaded_at,
@@ -1755,7 +1755,7 @@ export default function AdminStudentDetail() {
       _source: 'videos',
       _effective_date: effectiveDate(v),
     }));
-    const fromMedia = studentMedia.map((m: any) => ({
+    const fromMedia = studentMedia.filter((m: any) => m.file_type !== 'pdf').map((m: any) => ({
       ...m,
       _source: 'media',
       upload_date: m.uploaded_at,

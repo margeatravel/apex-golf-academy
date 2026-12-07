@@ -169,7 +169,29 @@ serve(async (req) => {
     const videos = videosRes.data ?? [];
     const media = (mediaRes.data ?? []) as any[];
     const rounds = (roundsRes.data ?? []) as any[];
-    const allPackages = (packagesRes.data ?? []) as any[];
+    // Paquetes del alumno: los propios Y los compartidos (package_members).
+    // Sin esto el reporte no detecta el único paquete activo cuando es de
+    // otro miembro (ej. Mauricio González comparte el 267c044e, a nombre de
+    // Mauricio Jr) y en su lugar muestra el viejo ya agotado.
+    const { data: memberRows } = await admin
+      .from("package_members")
+      .select("package_id")
+      .eq("student_id", student_id);
+    const ownedPkgIds = new Set((packagesRes.data ?? []).map((p: any) => p.id));
+    const sharedPkgIdsToFetch = [...new Set((memberRows ?? []).map((r: any) => r.package_id))].filter(
+      (id) => id && !ownedPkgIds.has(id),
+    );
+    let sharedPkgs: any[] = [];
+    if (sharedPkgIdsToFetch.length) {
+      const { data } = await admin
+        .from("class_packages")
+        .select("id, package_name, package_size, classes_remaining, is_active, price, amount_paid, payment_date, payment_status")
+        .in("id", sharedPkgIdsToFetch);
+      sharedPkgs = data ?? [];
+    }
+    const allPackages = [...(packagesRes.data ?? []), ...sharedPkgs].sort((a: any, b: any) =>
+      (b.payment_date || "").localeCompare(a.payment_date || ""),
+    ) as any[];
     const handicapHistory = (handicapRes.data ?? []) as any[];
     const standaloneNotes = (standaloneNotesRes.data ?? []) as any[];
     const histLessons = (histLessonsRes.data ?? []) as any[];
@@ -184,26 +206,23 @@ serve(async (req) => {
     // Field/Playing lessons consume 2 package slots (matches DB function)
     const slotCost = (t?: string | null) =>
       t && ["Campo", "Playing Lesson", "Field Lesson"].includes(t) ? 2 : 1;
+    // Uso por paquete con SOLO las clases de este alumno (allCompletedLessons
+    // ya viene filtrado por lessonsForStudent: propias o como asistente). Las
+    // clases que tomó el otro miembro de un paquete compartido no cuentan aquí.
     const usedByPkg = new Map<string, number>();
-    const usedByPkgInPeriod = new Map<string, number>();
     for (const l of (allCompletedLessons ?? []) as any[]) {
       if (!l.package_id) continue;
       const cost = slotCost(l.lesson_type);
       usedByPkg.set(l.package_id, (usedByPkg.get(l.package_id) ?? 0) + cost);
-      if (l.lesson_date && l.lesson_date >= date_start && l.lesson_date <= date_end) {
-        usedByPkgInPeriod.set(l.package_id, (usedByPkgInPeriod.get(l.package_id) ?? 0) + cost);
-      }
     }
 
-    // Packages: include if computed-active, paid in period, or had any lesson in period.
-    // Computed-active = used slots < package_size (ignore stale class_packages.is_active).
+    // El reporte solo detecta paquetes ACTIVOS (mismo criterio que el resto
+    // de la app: tamaño > 0 y usadas < tamaño según el uso real, no el
+    // is_active guardado). Un paquete agotado ya no aparece aunque se haya
+    // pagado o usado en el periodo.
     let packages = allPackages.filter((p: any) => {
       const usedSlots = usedByPkg.get(p.id) ?? 0;
-      const computedActive = (p.package_size ?? 0) > 0 && usedSlots < (p.package_size ?? 0);
-      if (computedActive) return true;
-      if (p.payment_date && p.payment_date >= date_start && p.payment_date <= date_end) return true;
-      if ((usedByPkgInPeriod.get(p.id) ?? 0) > 0) return true;
-      return false;
+      return (p.package_size ?? 0) > 0 && usedSlots < (p.package_size ?? 0);
     });
 
     // When the student generates their own report, strip all package/payment
@@ -219,8 +238,6 @@ serve(async (req) => {
     // Lessons on packages shared with this student may have been taken by
     // another member or by everyone together (taken_together).
     const sharedPkgIds = new Set<string>();
-    const { data: memberRows } = await admin
-      .from("package_members").select("package_id").eq("student_id", student_id);
     for (const r of (memberRows ?? []) as any[]) sharedPkgIds.add(r.package_id);
     const ownedIds = allPackages.map((p: any) => p.id);
     if (ownedIds.length) {
@@ -393,23 +410,9 @@ ${pkgLifecycleLines.join("\n")}` : "";
         });
         packageSentence = `Actualmente cursa un paquete de ${size} clases iniciado el ${firstLesson}, llevando ${used} de ${size} clases tomadas.${fieldLessons.length > 0 ? ` Incluye salida a campo el ${fieldLessons[0].lesson_date}.` : ""}`;
         packageSentenceEn = `Currently taking a package of ${size} lessons started on ${firstLesson}, having taken ${used} of ${size} lessons.${fieldLessons.length > 0 ? ` Includes a field round on ${fieldLessons[0].lesson_date}.` : ""}`;
-      } else {
-        const completedPkgs = allPackages.filter((p: any) => {
-          const usedSlots = usedByPkg.get(p.id) ?? 0;
-          const size = p.package_size ?? 0;
-          return size > 0 && usedSlots >= size;
-        });
-        if (completedPkgs.length > 0) {
-          const p = [...completedPkgs].sort((a: any, b: any) => (b.payment_date || "").localeCompare(a.payment_date || ""))[0];
-          const size = p.package_size ?? 0;
-          const lsns = (lessonsByPkg.get(p.id) || []).filter((l: any) => l.lesson_date)
-            .sort((a: any, b: any) => a.lesson_date.localeCompare(b.lesson_date));
-          const firstLesson = lsns[0]?.lesson_date || "N/A";
-          const lastLesson = lsns[lsns.length - 1]?.lesson_date || "N/A";
-          packageSentence = `Último paquete: ${size} clases iniciado el ${firstLesson}, finalizado el ${lastLesson}.`;
-          packageSentenceEn = `Last package: ${size} lessons started on ${firstLesson}, completed on ${lastLesson}.`;
-        }
       }
+      // Sin paquete activo no hay frase de paquete: el reporte no debe
+      // presentar un paquete agotado como si fuera el actual.
     }
 
     // Build a notes corpus for synthesis (NOT for verbatim display)
@@ -784,6 +787,11 @@ STUDENT-AUTHORED REPORT — This report is being generated by the student for th
             `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
             {
               method: "POST",
+              // 3 dic 2026: sin timeout, una llamada colgada a Gemini dejaba el
+              // reporte girando hasta que la plataforma cortaba la funcion a
+              // ~150s sin llegar al respaldo solo-datos. 15s por intento:
+              // peor caso 6 x 15s + pausas ~98s, siempre alcanza el fallback.
+              signal: AbortSignal.timeout(15000),
               headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
               body: JSON.stringify({
                 contents: [{

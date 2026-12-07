@@ -1,16 +1,21 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { FileText, Download, Trash2, Eye, Share2, Loader2, BarChart3 } from 'lucide-react';
+import { FileText, Download, Trash2, Eye, Share2, Loader2, BarChart3, Upload } from 'lucide-react';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { getEffectivePlan } from '@/contexts/AuthContext';
 import { downloadStoredReport, formatReportRange, reportDisplayTitle, type StoredReport } from '@/lib/studentReports';
+import {
+  fetchStudentDocuments, uploadStudentPdf, deleteStudentDocument, downloadStudentDocument,
+  isPdfFile, exceedsPdfSizeLimit, MAX_STUDENT_PDF_SIZE_LABEL, type StudentDocument,
+} from '@/lib/studentDocuments';
 import { ScoringReportPdfPreview } from '@/components/ScoringReportPdfPreview';
 import { localeFor } from '@/lib/uiLocale';
 
@@ -23,8 +28,63 @@ export function StudentReportsTab({ studentId, studentName }: StudentReportsTabP
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t, language } = useLanguage();
+  const { user } = useAuth();
   const [viewingReport, setViewingReport] = useState<StoredReport | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
+
+  // PDFs externos subidos por el Coach al perfil del alumno.
+  const { data: documents = [] } = useQuery({
+    queryKey: ['student-documents', studentId],
+    queryFn: () => fetchStudentDocuments(studentId),
+  });
+
+  const handlePdfSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user?.id) return;
+    if (!isPdfFile(file)) {
+      toast({ title: t('reports.pdfOnly'), variant: 'destructive' });
+      return;
+    }
+    if (exceedsPdfSizeLimit(file)) {
+      toast({ title: t('reports.pdfTooLarge').replace('{max}', MAX_STUDENT_PDF_SIZE_LABEL), variant: 'destructive' });
+      return;
+    }
+    setUploadingPdf(true);
+    try {
+      await uploadStudentPdf({ studentId, coachId: user.id, file });
+      queryClient.invalidateQueries({ queryKey: ['student-documents', studentId] });
+      toast({ title: t('reports.pdfUploaded') });
+    } catch (err: any) {
+      toast({ title: t('reports.pdfUploadFailed'), description: err.message, variant: 'destructive' });
+    } finally {
+      setUploadingPdf(false);
+    }
+  };
+
+  const handleDeleteDoc = async (doc: StudentDocument) => {
+    setDeletingDocId(doc.id);
+    try {
+      await deleteStudentDocument(doc);
+      queryClient.invalidateQueries({ queryKey: ['student-documents', studentId] });
+      toast({ title: t('reports.pdfDeleted') });
+    } catch (err: any) {
+      toast({ title: t('reports.deleteFailed'), description: err.message, variant: 'destructive' });
+    } finally {
+      setDeletingDocId(null);
+    }
+  };
+
+  const handleDownloadDoc = async (doc: StudentDocument) => {
+    try {
+      await downloadStudentDocument(doc);
+    } catch (err: any) {
+      toast({ title: t('reports.downloadFailed'), description: err.message, variant: 'destructive' });
+    }
+  };
 
   const { data: reports = [], isLoading } = useQuery({
     queryKey: ['student-reports', studentId],
@@ -108,6 +168,50 @@ export function StudentReportsTab({ studentId, studentName }: StudentReportsTabP
 
   return (
     <div className="space-y-4">
+      {/* Documentos PDF subidos por el Coach al perfil del alumno */}
+      <Card>
+        <CardContent className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FileText className="h-4 w-4 text-[#F0C040] flex-shrink-0" />
+              <span className="font-medium text-sm">{t('reports.documents')}</span>
+            </div>
+            <Button size="sm" onClick={() => pdfInputRef.current?.click()} disabled={uploadingPdf}>
+              {uploadingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />}
+              {uploadingPdf ? t('reports.uploadingPdf') : t('reports.uploadPdf')}
+            </Button>
+            <input ref={pdfInputRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={handlePdfSelected} />
+          </div>
+          <p className="text-xs text-muted-foreground mt-1">{t('reports.documentsHint')}</p>
+          {documents.length === 0 ? (
+            <p className="text-xs text-muted-foreground mt-3">{t('reports.noDocumentsYet')}</p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {documents.map((doc) => (
+                <div key={doc.id} className="flex items-center gap-2 border rounded-lg p-2">
+                  <FileText className="h-4 w-4 text-[#F0C040] flex-shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-sm truncate">{doc.title || 'PDF'}</p>
+                    <p className="text-xs text-muted-foreground">{format(new Date(doc.uploaded_at), 'MMM d, yyyy')}</p>
+                  </div>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <Button variant="ghost" size="icon" className="h-8 w-8" title={t('reports.openPdf')} onClick={() => window.open(doc.file_url, '_blank', 'noopener')}>
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-8 w-8" title={t('reports.downloadPdf')} onClick={() => handleDownloadDoc(doc)}>
+                      <Download className="h-4 w-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" title={t('reports.confirmDelete')} onClick={() => handleDeleteDoc(doc)} disabled={deletingDocId === doc.id}>
+                      {deletingDocId === doc.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {reports.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center">

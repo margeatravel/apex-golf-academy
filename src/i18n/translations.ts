@@ -1102,6 +1102,16 @@ export const translations = {
       colScore: 'Score',
       colVsPar: 'vs Par',
       snapshotUnavailable: 'Report data unavailable',
+      documents: 'Documents',
+      documentsHint: 'PDFs uploaded by the Coach. The student sees them in their Reports.',
+      uploadPdf: 'Upload PDF',
+      uploadingPdf: 'Uploading PDF…',
+      pdfOnly: 'Only PDF files are allowed',
+      pdfTooLarge: 'The PDF must be {max} or smaller',
+      pdfUploaded: 'PDF uploaded',
+      pdfUploadFailed: 'PDF upload failed',
+      pdfDeleted: 'PDF deleted',
+      noDocumentsYet: 'No documents yet.',
     },
 
     // ── Extras for Demo Mode UI polish ─────────────────────────────────
@@ -2220,6 +2230,16 @@ export const translations = {
       colScore: 'Score',
       colVsPar: 'vs Par',
       snapshotUnavailable: 'Datos del reporte no disponibles',
+      documents: 'Documentos',
+      documentsHint: 'PDFs subidos por el Coach. El alumno los ve en sus Reportes.',
+      uploadPdf: 'Subir PDF',
+      uploadingPdf: 'Subiendo PDF…',
+      pdfOnly: 'Solo se permiten archivos PDF',
+      pdfTooLarge: 'El PDF debe pesar {max} o menos',
+      pdfUploaded: 'PDF subido',
+      pdfUploadFailed: 'Error al subir el PDF',
+      pdfDeleted: 'PDF eliminado',
+      noDocumentsYet: 'Aún no hay documentos.',
     },
 
     i18nExtras: {

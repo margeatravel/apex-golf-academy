@@ -39,11 +39,13 @@ export async function lastPackageRange(studentId: string): Promise<{ start: stri
   const key = (p: any) => String(p.payment_date || p.created_at || '').slice(0, 10) + String(p.created_at || '');
   pkgs.sort((a, b) => key(b).localeCompare(key(a)));
   const pkg = pkgs[0];
-  // Lessons linked to the package include every member's lessons (shared packages).
+  // Solo las clases de ESTE alumno: en un paquete compartido las del otro
+  // miembro no deben mover el inicio del periodo de su reporte.
   const { data: lessons } = await supabase
     .from('lessons')
     .select('id, package_id, lesson_date, status, lesson_type, duration_minutes')
-    .eq('package_id', pkg.id);
+    .eq('package_id', pkg.id)
+    .eq('student_id', studentId);
   computePackageCounts(pkg, lessons ?? []); // source of truth for the package's linked lessons
   const today = getCancunToday();
   const dates = (lessons ?? [])
