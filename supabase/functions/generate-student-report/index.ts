@@ -122,7 +122,8 @@ serve(async (req) => {
       return "Clase en tiro de práctica";
     };
 
-    // Historical window start (6 months before date_end) for trend/theme analysis only.
+    // Historical window start (6 months before date_end) for video analysis only.
+    // Las notas de las clases ya no usan esta ventana: van todas (ver abajo).
     const histStart = (() => {
       const d = new Date(date_end + "T00:00:00Z");
       d.setUTCMonth(d.getUTCMonth() - 6);
@@ -150,17 +151,16 @@ serve(async (req) => {
     // Fetch all student data for the date range
     const [
       profileRes, lessonsRes, videosRes, mediaRes, roundsRes, packagesRes,
-      handicapRes, standaloneNotesRes, histLessonsRes, histVideosRes,
+      handicapRes, standaloneNotesRes, histVideosRes,
     ] = await Promise.all([
       admin.from("profiles").select("full_name, email, plan_tier, handicap, manual_plan_override").eq("id", student_id).single(),
       lessonsForStudent("id, lesson_date, lesson_time, lesson_type, status, coach_notes, student_notes, duration_minutes, package_id").eq("skipped", false).eq("status", "completed").gte("lesson_date", date_start).lte("lesson_date", date_end).order("lesson_date"),
       admin.from("videos").select("id, title, description, coach_feedback, next_steps, upload_date, category, lesson_id").eq("student_id", student_id).gte("upload_date", date_start + "T00:00:00").lte("upload_date", date_end + "T23:59:59").order("upload_date"),
       admin.from("student_media").select("title, uploaded_at, file_type").eq("student_id", student_id).gte("uploaded_at", date_start + "T00:00:00").lte("uploaded_at", date_end + "T23:59:59").order("uploaded_at"),
       admin.from("golf_rounds").select("played_on, total_score, course_par, course_name_snapshot, holes_played, fairways_hit, fairways_total, greens_in_regulation, putts, penalties, lost_balls, round_type, notes, birdies, bogeys, pars, doubles_plus, eagles, up_downs_attempted, up_downs_converted, par3_avg, par4_avg, par5_avg").eq("student_id", student_id).gte("played_on", date_start).lte("played_on", date_end).order("played_on"),
-      admin.from("class_packages").select("id, package_name, package_size, classes_remaining, is_active, price, amount_paid, payment_date, payment_status").eq("user_id", student_id).order("payment_date", { ascending: false }),
+      admin.from("class_packages").select("id, package_name, package_size, classes_remaining, is_active, is_archived, price, amount_paid, payment_date, payment_status").eq("user_id", student_id).order("payment_date", { ascending: false }),
       admin.from("handicap_history").select("handicap, recorded_at").eq("user_id", student_id).order("recorded_at"),
       admin.from("student_coach_notes").select("title, body, created_at").eq("student_id", student_id).order("created_at"),
-      lessonsForStudent("id, lesson_date, lesson_type, coach_notes, student_notes").eq("skipped", false).eq("status", "completed").gte("lesson_date", histStart).lte("lesson_date", date_end),
       admin.from("videos").select("upload_date, coach_feedback, next_steps, description, lesson_id").eq("student_id", student_id).gte("upload_date", histStart + "T00:00:00").lte("upload_date", date_end + "T23:59:59"),
     ]);
 
@@ -185,7 +185,7 @@ serve(async (req) => {
     if (sharedPkgIdsToFetch.length) {
       const { data } = await admin
         .from("class_packages")
-        .select("id, package_name, package_size, classes_remaining, is_active, price, amount_paid, payment_date, payment_status")
+        .select("id, package_name, package_size, classes_remaining, is_active, is_archived, price, amount_paid, payment_date, payment_status")
         .in("id", sharedPkgIdsToFetch);
       sharedPkgs = data ?? [];
     }
@@ -194,14 +194,16 @@ serve(async (req) => {
     ) as any[];
     const handicapHistory = (handicapRes.data ?? []) as any[];
     const standaloneNotes = (standaloneNotesRes.data ?? []) as any[];
-    const histLessons = (histLessonsRes.data ?? []) as any[];
     const histVideos = (histVideosRes.data ?? []) as any[];
 
     // To compute REAL lessons used per package (the stored class_packages.classes_used
     // is known to drift), we also need the full lesson history per package for
     // each package we may show. Fetch all completed lessons for this student
-    // (no date filter) and count by package_id.
-    const { data: allCompletedLessons } = await lessonsForStudent("id, lesson_date, lesson_type, status, package_id")
+    // (no date filter) and count by package_id. Las notas (coach_notes /
+    // student_notes) vienen en la misma consulta: el corpus de notas y los
+    // temas de trabajo usan TODAS las clases del alumno, no solo el periodo
+    // ni los últimos 6 meses (6 dic 2026, Santiago).
+    const { data: allCompletedLessons } = await lessonsForStudent("id, lesson_date, lesson_type, status, package_id, coach_notes, student_notes")
       .eq("status", "completed");
     // Field/Playing lessons consume 2 package slots (matches DB function)
     const slotCost = (t?: string | null) =>
@@ -216,14 +218,13 @@ serve(async (req) => {
       usedByPkg.set(l.package_id, (usedByPkg.get(l.package_id) ?? 0) + cost);
     }
 
-    // El reporte solo detecta paquetes ACTIVOS (mismo criterio que el resto
-    // de la app: tamaño > 0 y usadas < tamaño según el uso real, no el
-    // is_active guardado). Un paquete agotado ya no aparece aunque se haya
-    // pagado o usado en el periodo.
-    let packages = allPackages.filter((p: any) => {
-      const usedSlots = usedByPkg.get(p.id) ?? 0;
-      return (p.package_size ?? 0) > 0 && usedSlots < (p.package_size ?? 0);
-    });
+    // El reporte habla de paquetes ACTIVOS o EXPIRADOS, nunca ARCHIVADOS
+    // (6 dic 2026, Santiago). El flag de exclusión es is_archived, no
+    // is_active. ACTIVO = tamaño > 0 y usadas < tamaño según el uso real;
+    // EXPIRADO = no archivado y usadas >= tamaño. La lista incluye ambos
+    // con su estado etiquetado para que la IA los mencione como historial
+    // sin contar las clases de un expirado como actuales.
+    let packages = allPackages.filter((p: any) => p.is_archived !== true);
 
     // When the student generates their own report, strip all package/payment
     // data so the report focuses exclusively on their game.
@@ -303,7 +304,7 @@ ${attendanceLines.join("\n")}`;
 - In-period first: ${hcFirst ?? "N/A"} | last: ${hcLast ?? "N/A"} | delta: ${hcDelta ?? "N/A"}
 - All-time low on record: ${hcAllTimeLow ?? "N/A"}` : "";
 
-    // ---- Working themes (6-month notes corpus) ----
+    // ---- Working themes (all-history lesson notes corpus) ----
     const themeKeywords: Record<string, string[]> = {
       "swing path": ["swing path", "path", "plano", "plane"],
       "putting": ["putt", "putting", "putter"],
@@ -316,8 +317,10 @@ ${attendanceLines.join("\n")}`;
       "distance control": ["distance control", "distancia", "yardage"],
       "ball flight": ["ball flight", "draw", "fade", "slice", "hook", "vuelo"],
     };
+    // Temas de trabajo: notas de TODAS las clases completadas del alumno
+    // (sin piso de fecha) + videos de los últimos 6 meses + notas sueltas.
     const histCorpus = [
-      ...histLessons.map((l: any) => `${l.coach_notes || ""} ${l.student_notes || ""}`),
+      ...(allCompletedLessons ?? []).map((l: any) => `${l.coach_notes || ""} ${l.student_notes || ""}`),
       ...histVideos.map((v: any) => `${v.coach_feedback || ""} ${v.next_steps || ""} ${v.description || ""}`),
       ...standaloneNotes.map((n: any) => `${n.title || ""} ${n.body || ""}`),
     ].join(" ").toLowerCase();
@@ -332,7 +335,7 @@ ${attendanceLines.join("\n")}`;
       })
       .filter((t) => t.count > 0)
       .sort((a, b) => b.count - a.count);
-    const workingThemesBlock = themeTally.length ? `### Working Themes (last 6 months, keyword frequency)
+    const workingThemesBlock = themeTally.length ? `### Working Themes (keyword frequency, all lesson history)
 ${themeTally.map((t) => `- ${t.theme}: ${t.count}`).join("\n")}` : "";
 
     // ---- Video ↔ coach-notes correlation (in-period videos) ----
@@ -376,7 +379,7 @@ ${standaloneNotes.slice(-20).map((n: any) => `- ${(n.created_at || "").slice(0,1
       const size = p.package_size ?? 0;
       const remaining = Math.max(0, size - used);
       const active = size > 0 && remaining > 0;
-      const status = active ? (lang === "es" ? "activo" : "active") : (lang === "es" ? "completado" : "completed");
+      const status = active ? (lang === "es" ? "activo" : "active") : (lang === "es" ? "expirado" : "expired");
       const lsns = (lessonsByPkg.get(p.id) || []).filter((l: any) => l.lesson_date)
         .sort((a: any, b: any) => a.lesson_date.localeCompare(b.lesson_date));
       const firstLesson = lsns[0]?.lesson_date || "N/A";
@@ -395,7 +398,7 @@ ${pkgLifecycleLines.join("\n")}` : "";
       const activePkgs = allPackages.filter((p: any) => {
         const usedSlots = usedByPkg.get(p.id) ?? 0;
         const size = p.package_size ?? 0;
-        return size > 0 && usedSlots < size;
+        return p.is_archived !== true && size > 0 && usedSlots < size;
       });
       if (activePkgs.length > 0) {
         const p = [...activePkgs].sort((a: any, b: any) => (b.payment_date || "").localeCompare(a.payment_date || ""))[0];
@@ -415,8 +418,10 @@ ${pkgLifecycleLines.join("\n")}` : "";
       // presentar un paquete agotado como si fuera el actual.
     }
 
-    // Build a notes corpus for synthesis (NOT for verbatim display)
-    const lessonNotesLines = [...lessons]
+    // Build a notes corpus for synthesis (NOT for verbatim display).
+    // 6 dic 2026: notas de TODAS las clases completadas del alumno, no
+    // solo del periodo. El truncado por nota (400 caracteres) acota el prompt.
+    const lessonNotesLines = [...(allCompletedLessons ?? [])]
       .filter((l: any) => (l.coach_notes && l.coach_notes.trim()) || (l.student_notes && l.student_notes.trim()))
       .sort((a: any, b: any) => (b.lesson_date || "").localeCompare(a.lesson_date || ""))
       .map((l: any) => {
@@ -438,7 +443,7 @@ ${pkgLifecycleLines.join("\n")}` : "";
     const notesCorpus = (lessonNotesLines.length || videoNotesLines.length)
       ? `
 ### Notes Corpus (for synthesis only — DO NOT paste verbatim)
-${lessonNotesLines.length ? `Lesson notes (${lessonNotesLines.length}):\n${lessonNotesLines.join("\n")}` : ""}
+${lessonNotesLines.length ? `Lesson notes (${lessonNotesLines.length}, all history):\n${lessonNotesLines.join("\n")}` : ""}
 ${videoNotesLines.length ? `\nVideo notes (${videoNotesLines.length}):\n${videoNotesLines.join("\n")}` : ""}`
       : "";
 
@@ -539,7 +544,7 @@ ${rounds.map((r: any) => `- ${r.played_on} | ${r.course_name_snapshot || "Unknow
     // ---- Chronological timeline (only lessons with notes or linked video) ----
     const tlVideosByLesson = new Map<string, any[]>();
     for (const v of histVideos) if (v.lesson_id) { if (!tlVideosByLesson.has(v.lesson_id)) tlVideosByLesson.set(v.lesson_id, []); tlVideosByLesson.get(v.lesson_id)!.push(v); }
-    const tlRows = [...histLessons]
+    const tlRows = [...(allCompletedLessons ?? [])]
       .filter((l: any) => l.lesson_date)
       .sort((a: any, b: any) => a.lesson_date.localeCompare(b.lesson_date))
       .map((l: any) => {
@@ -580,7 +585,7 @@ ${roundAggregates}
 
 ${roundTrendBlock}
 
-${packageSentence ? `### Package Summary (EXACT sentence for Lessons & Packages / Clases y Paquetes — paste verbatim as one plain sentence, NOT as a bullet, do not add extra package info)
+${packageSentence ? `### Package Summary (EXACT sentence for Lessons & Packages / Clases y Paquetes — paste verbatim as one plain sentence, NOT as a bullet, do not add extra package info to this sentence)
 ${lang === "es" ? packageSentence : packageSentenceEn}` : ""}
 
 ${packageLifecycleBlock}
@@ -632,6 +637,7 @@ RULES:
 - For section subtitles inside paragraphs, use plain text followed by a colon.
 - NOTES HANDLING: Do NOT paste lesson or video notes verbatim. Paraphrase and group by recurring themes (e.g. swing path, putting, mental game, contact). Avoid quoted phrases longer than ~6 words. The notes corpus is provided for your synthesis, not for direct reproduction.
 - SHARED PACKAGE ATTENDANCE: If a "Shared Package Attendance" block is present, when you reference lessons from it you MUST state who took each lesson ("taken by [name]" or "taken together"). Do not attribute a lesson to the report's student if the block says another member took it.
+- PACKAGES: The "Package Lifecycle" block lists the student's packages with state activo/active or expirado/expired (archived packages are never listed). Mention the current active package using the EXACT "Package Summary" sentence. Expired packages may be mentioned only briefly as history (e.g. a completed 10-lesson package) — never present their lessons as current. Never add a package section, and never include amounts paid, payment dates, or payment status.
 
 REPORT STRUCTURE (render ALL sections, in this order, always — even when empty):
 # Performance Report: [Student Name]
@@ -681,7 +687,7 @@ ESTRUCTURA OBLIGATORIA: Renderiza SIEMPRE todas las secciones en el orden listad
 
 TIPOS DE CLASE — Solo existen dos tipos de clase en este reporte: "Clase en campo" y "Clase en tiro de práctica". Nunca uses "Range", "Standard", "Putting", "Chipping", "Lesson", "Field Lesson", "Playing Lesson" ni ningún otro nombre. Si una clase no es "Clase en campo", entonces es "Clase en tiro de práctica". Sin excepciones.
 
-PROHIBIDO PAQUETES Y CLASES — No incluyas ninguna sección, viñeta ni mención de "Clases y Paquetes", conteo de clases por estatus, paquetes, tamaño de paquete, clases restantes, fechas de pago, montos ni estatus de pago. Omite por completo esa sección.
+PAQUETES — No incluyas ninguna sección de "Clases y Paquetes", ni montos, fechas de pago, estatus de pago o conteos de clases restantes. Solo menciona los paquetes así: el paquete activo actual con la frase exacta del bloque "Package Summary", y los paquetes expirados solo como historial breve (por ejemplo, que ya completó un paquete de 10 clases), sin contar sus clases como actuales. Los paquetes archivados no aparecen en los datos y no se mencionan.
 
 ASISTENCIA EN PAQUETES COMPARTIDOS — Si existe el bloque "Shared Package Attendance", al mencionar esas clases indica quién la tomó ("la tomó [nombre]" o "la tomaron juntos"). Nunca atribuyas al alumno del reporte una clase que tomó otro miembro.
 

@@ -152,7 +152,17 @@ export function CreateReportModal({ open, onOpenChange, studentId, studentName, 
       }
       onOpenChange(false);
     } catch (err: any) {
-      toast({ title: t('reports.generationFailed'), description: err.message, variant: 'destructive' });
+      // Error de envío a la Edge Function (fetch): el reporte NO se creó.
+      // Mostrarlo claro en vez del mensaje técnico en inglés.
+      const msg = String(err?.message || '');
+      const isSendFailure =
+        msg.includes('Failed to send a request to the Edge Function') ||
+        err?.name === 'FunctionsFetchError';
+      if (isSendFailure) {
+        toast({ title: t('reports.sendFailedTitle'), description: t('reports.sendFailedDesc'), variant: 'destructive' });
+      } else {
+        toast({ title: t('reports.generationFailed'), description: err.message, variant: 'destructive' });
+      }
     } finally {
       setGenerating(false);
     }
