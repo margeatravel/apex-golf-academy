@@ -200,6 +200,12 @@ export function RoundsList({ studentId, canEdit = true, emptyHint, initialView =
       .sort((a, b) => parseLocalRoundDate(a.played_on).getTime() - parseLocalRoundDate(b.played_on).getTime())
       .map((r) => {
         const point: Record<string, string | number | null> = {
+          // Unique X key per round: the short date label repeats when a
+          // student logs 2 rounds the same day, and duplicate X values make
+          // the ComposedChart/Area render nothing (recharts 2.15,
+          // scale="point"). The axis and tooltip still show the short date
+          // via labelByX below, so nothing looks different.
+          x: r.id,
           date: shortDate(r.played_on, locale),
         };
         // All per-round metric values come from the shared definitions.
@@ -207,6 +213,12 @@ export function RoundsList({ studentId, canEdit = true, emptyHint, initialView =
         return point;
       });
   }, [filteredRounds, locale]);
+
+  // Short date label for each unique X key (axis ticks + tooltip).
+  const labelByX = useMemo(
+    () => new Map<string, string>(chartData.map((d) => [String(d.x), String(d.date)])),
+    [chartData],
+  );
 
 
   // Trend line for the active metric, recomputed whenever the holes filter or
@@ -407,13 +419,14 @@ export function RoundsList({ studentId, canEdit = true, emptyHint, initialView =
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                   <XAxis
-                    dataKey="date"
+                    dataKey="x"
                     // Point scale with zero padding: the chart starts exactly at
                     // the first round and ends at the last, and the trend line
                     // spans from the first round's x to the last one's.
                     scale="point"
                     padding={{ left: 0, right: 0 }}
                     interval="preserveStartEnd"
+                    tickFormatter={(v) => labelByX.get(String(v)) ?? String(v)}
                     tick={{ fontSize: 9, fill: 'rgba(255,255,255,0.4)' }}
                     tickLine={false}
                     axisLine={false}
@@ -436,6 +449,7 @@ export function RoundsList({ studentId, canEdit = true, emptyHint, initialView =
                       fontSize: '12px',
                       color: '#f5f0e8',
                     }}
+                    labelFormatter={(label) => labelByX.get(String(label)) ?? String(label)}
                     // The fitted trend is a guide, not round data — keep it out of the tooltip.
                     formatter={((value: unknown, name: unknown, item: { dataKey?: string | number }) =>
                       item?.dataKey === '__trend' ? null : [value, name]

@@ -72,13 +72,20 @@ export function DesktopScoreTrendCard({ studentId }: { studentId?: string }) {
   const metric = metrics.find((m) => m.key === metricKey) ?? metrics[0];
   const color = metric?.color ?? SCORE_COLOR;
 
+  // Unique X key per round: the short date label repeats when a student logs
+  // 2 rounds the same day, and duplicate X values make the ComposedChart/Area
+  // render nothing (recharts 2.15, scale="point"). The axis and tooltip still
+  // show the short date via labelByX below, so nothing looks different.
   const points = sorted.map((r) => ({
+    x: (r as any).id as string,
     date: parseLocalDate(r.played_on).toLocaleDateString(localeFor(language), {
       month: 'short', day: 'numeric',
     }),
     // Single source of truth: identical values to the "My Stats" page.
     value: metric ? metric.value(r as any) : null,
   }));
+  // Short date label for each unique X key (axis ticks + tooltip).
+  const labelByX = new Map(points.map((p) => [p.x, p.date]));
 
 
   const trend = computeTrendLine(points.map((p) => p.value));
@@ -166,9 +173,10 @@ export function DesktopScoreTrendCard({ studentId }: { studentId?: string }) {
               </linearGradient>
             </defs>
             <XAxis
-              dataKey="date"
+              dataKey="x"
               scale="point"
               padding={{ left: 0, right: 0 }}
+              tickFormatter={(v) => labelByX.get(String(v)) ?? String(v)}
               tick={{ fill: 'rgba(245,240,232,0.45)', fontSize: 10 }}
               axisLine={false}
               tickLine={false}
@@ -188,6 +196,7 @@ export function DesktopScoreTrendCard({ studentId }: { studentId?: string }) {
                 fontSize: 12,
               }}
               labelStyle={{ color: 'rgba(245,240,232,0.7)' }}
+              labelFormatter={(label) => labelByX.get(String(label)) ?? String(label)}
               formatter={(value: any, name: string) =>
                 name === 'trend' ? null : [fmt(Number(value)), title]
               }
