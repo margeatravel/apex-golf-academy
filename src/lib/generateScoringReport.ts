@@ -205,14 +205,14 @@ export function generateScoringReport({
   doc.setFillColor(...ACCENT);
   doc.rect(0, HDR_H - 5, W, 5, 'F');
 
-  // "A" logo mark
+  // "M" logo mark (Margea)
   doc.setDrawColor(...ACCENT);
   doc.setLineWidth(1);
   doc.roundedRect(MARGIN, 20, 26, 26, 6, 6, 'S');
   doc.setTextColor(...ACCENT);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('A', MARGIN + 13, 39, { align: 'center' });
+  doc.text('M', MARGIN + 13, 39, { align: 'center' });
 
   doc.setFontSize(10);
   doc.setTextColor(255, 255, 255);

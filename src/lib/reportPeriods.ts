@@ -4,7 +4,7 @@ import { getCancunToday } from '@/lib/cancunDate';
 import { formatReportRange } from '@/lib/studentReports';
 
 /** Shared period options for every "Crear reporte" modal. Order matters. */
-export type ReportPeriodPreset = 'this_month' | 'last_package' | 'all_lessons' | 'custom' | 'ytd' | 'month' | 'year';
+export type ReportPeriodPreset = 'this_month' | 'last_package' | 'all_lessons' | 'all_rounds' | 'custom' | 'ytd' | 'month' | 'year';
 
 export const REPORT_PERIOD_OPTIONS: { value: ReportPeriodPreset; labelKey: string }[] = [
   { value: 'this_month', labelKey: 'reports.thisMonth' },
@@ -54,6 +54,19 @@ export async function lastPackageRange(studentId: string): Promise<{ start: stri
   return { start: start > today ? today : start, end: today };
 }
 
+/** First registered round of the student → today. (Scoring reports are about rounds, not lessons.) */
+export async function allRoundsRange(studentId: string): Promise<{ start: string; end: string }> {
+  const today = getCancunToday();
+  const { data } = await supabase
+    .from('golf_rounds')
+    .select('played_on')
+    .eq('student_id', studentId)
+    .order('played_on', { ascending: true })
+    .limit(1);
+  const first = data?.[0]?.played_on ? String(data[0].played_on).slice(0, 10) : today;
+  return { start: first, end: today };
+}
+
 /** First registered lesson of the student → today. */
 export async function allLessonsRange(studentId: string): Promise<{ start: string; end: string }> {
   const today = getCancunToday();
@@ -76,12 +89,15 @@ export async function studentHasPackage(studentId: string): Promise<boolean> {
   return (own.count ?? 0) + (mem.count ?? 0) > 0;
 }
 
-/** Scoring Report period options (YTD first = default). */
+/** Scoring Report period options (YTD first = default). "All" means all ROUNDS, not lessons. */
 export const SCORING_PERIOD_OPTIONS: { value: ReportPeriodPreset; labelKey: string }[] = [
   { value: 'ytd', labelKey: 'reports.ytd' },
   { value: 'month', labelKey: 'reports.periodMonth' },
   { value: 'year', labelKey: 'reports.periodYear' },
-  ...REPORT_PERIOD_OPTIONS,
+  { value: 'this_month', labelKey: 'reports.thisMonth' },
+  { value: 'last_package', labelKey: 'reports.lastPackage' },
+  { value: 'all_rounds', labelKey: 'reports.allRounds' },
+  { value: 'custom', labelKey: 'reports.customRange' },
 ];
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -138,6 +154,7 @@ export async function resolvePeriodRange(p: PeriodState, studentId: string): Pro
     case 'this_month': return thisMonthRange();
     case 'last_package': return (await lastPackageRange(studentId)) ?? thisMonthRange();
     case 'all_lessons': return allLessonsRange(studentId);
+    case 'all_rounds': return allRoundsRange(studentId);
     case 'custom': {
       const m = thisMonthRange();
       const last = monthRange(Number(m.start.slice(0, 4)), Number(m.start.slice(5, 7))).end;

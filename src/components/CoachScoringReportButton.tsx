@@ -108,7 +108,7 @@ export function CoachScoringReportButton({ studentId, studentName, handicap }: P
           <ReportPeriodSelector
             value={period}
             onChange={setPeriod}
-            options={SCORING_PERIOD_OPTIONS.filter((o) => o.value !== 'last_package' && o.value !== 'all_lessons')}
+            options={SCORING_PERIOD_OPTIONS.filter((o) => o.value !== 'last_package')}
             years={years}
           />
           <Button onClick={handleDownload} disabled={loading} className="w-full bg-[#F0C040] text-[#0d1f18] hover:bg-[#d4a830]">
