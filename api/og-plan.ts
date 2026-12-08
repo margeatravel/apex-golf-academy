@@ -23,6 +23,9 @@ import type { IncomingMessage, ServerResponse } from 'http';
 interface PlanOg {
   title: string;
   description: string;
+  // Optional plan-specific preview image (path on the site, e.g. '/share-pro.jpg').
+  // Plans without one keep the generic share-cover.jpg.
+  image?: string;
 }
 
 // Display names and monthly prices are the live ones (verified 1 Dec 2026:
@@ -48,6 +51,7 @@ const PLANS: Record<string, PlanOg> = {
     title: 'Únete al plan Pro — Margea Golf Academy',
     description:
       'Suscríbete al plan Pro por $999 MXN/mes: horario fijo, Pro Zone, análisis de swing y reportes de avance.',
+    image: '/share-pro.jpg',
   },
   apex: {
     title: 'Únete al plan Apex Level — Margea Golf Academy',
@@ -121,6 +125,11 @@ export default async function handler(
       html = setMeta(html, 'property', 'og:description', plan.description);
       html = setMeta(html, 'name', 'twitter:title', plan.title);
       html = setMeta(html, 'name', 'twitter:description', plan.description);
+      if (plan.image) {
+        const imageUrl = `https://${host}${plan.image}`;
+        html = setMeta(html, 'property', 'og:image', imageUrl);
+        html = setMeta(html, 'name', 'twitter:image', imageUrl);
+      }
       html = html.replace(
         /<title>[^<]*<\/title>/i,
         () => `<title>${escapeHtmlAttr(plan.title)}</title>`,
