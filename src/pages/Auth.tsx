@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { supabase, REMEMBER_ME_KEY } from '@/integrations/supabase/client';
 import { resolveLandingRoute } from '@/lib/staffLanding';
@@ -16,7 +16,7 @@ import googleLogo from '@/assets/brands/google.svg';
 import { AuthHero } from '@/components/marketing/AuthHero';
 import { MarketingShowcase } from '@/components/marketing/MarketingShowcase';
 import { z } from 'zod';
-import { consumePostAuthRedirect } from '@/lib/postAuthRedirect';
+import { consumePostAuthRedirect, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
 import ApexBrand, { ApexMark } from '@/components/ApexBrand';
 
 const authSchema = z.object({
@@ -69,7 +69,11 @@ export default function Auth() {
   // they expect to use. We still validate against their real role in the DB
   // after sign-in — this selector is UX/clarity only, not a permission bypass.
   const [staffKind, setStaffKind] = useState<'coach' | 'staff'>('staff');
-  const { user, role, permissions, isStaff, loading: authLoading , canSwitchViews, isAlsoStudent } = useAuth();
+  const { user, role, permissions, isStaff, loading: authLoading , canSwitchViews, isAlsoStudent, setPreviewTier } = useAuth();
+  // setPreviewTier is recreated on every AuthContext render — keep it in a
+  // ref so the redirect effect below doesn't re-run on context churn.
+  const setPreviewTierRef = useRef(setPreviewTier);
+  useEffect(() => { setPreviewTierRef.current = setPreviewTier; });
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -231,6 +235,13 @@ export default function Auth() {
       // Shared lesson link (/clase/:token) asked to come back after login.
       const pendingRedirect = consumePostAuthRedirect();
       if (pendingRedirect) {
+        // A coach/admin following a shared plan link can only open /plans in
+        // student preview (the route is student-only). Enter preview first so
+        // the guard lets the destination through instead of bouncing to /admin.
+        if (role === 'admin') {
+          const tier = previewTierForPostAuthRedirect(pendingRedirect);
+          if (tier) setPreviewTierRef.current(tier);
+        }
         navigate(pendingRedirect, { replace: true });
         return;
       }

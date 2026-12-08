@@ -24,6 +24,7 @@ import { Loader2, Trophy, Sparkles, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { ManageCoursesModal } from '@/components/ManageCoursesModal';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface LogRoundModalProps {
   open: boolean;
@@ -117,6 +118,7 @@ function resolveTeeRating(
 
 export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved, tournamentRoundId, lockedCourse, assignedHandicap, defaultPlayedOn }: LogRoundModalProps) {
   const { t } = useLanguage();
+  const { user } = useAuth();
   const qc = useQueryClient();
   const isEdit = !!round;
   // Modo torneo (Ranking): el score se sube con esta misma función, solo
@@ -208,6 +210,21 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved, t
         .maybeSingle();
       if (error || !data) return null;
       return data.gender === 'male' || data.gender === 'female' ? data.gender : null;
+    },
+    enabled: open,
+  });
+
+  // Nombre/email del alumno para el aviso al coach (misma lectura que el género).
+  const { data: studentIdentity = null } = useQuery({
+    queryKey: ['student-identity', studentId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('full_name, email')
+        .eq('id', studentId)
+        .maybeSingle();
+      if (error || !data) return null;
+      return data as { full_name: string | null; email: string | null };
     },
     enabled: open,
   });
@@ -409,7 +426,29 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved, t
           console.error('[LogRoundModal] insert golf_rounds failed', { error, payload });
           throw error;
         }
-      toast.success(t('prozone2.logRound.toastAdded'));
+        toast.success(t('prozone2.logRound.toastAdded'));
+        // Aviso al coach cuando el alumno sube una ronda NUEVA (no al
+        // editar, ni cuando el coach la carga por el alumno). Best-effort,
+        // igual que el aviso de video: nunca rompe el guardado.
+        if (user?.id === studentId) {
+          try {
+            await supabase.functions.invoke('notify-admin', {
+              body: {
+                eventType: 'round_uploaded',
+                studentName: studentIdentity?.full_name || studentIdentity?.email || 'A student',
+                studentEmail: studentIdentity?.email,
+                lessonDate: playedOn,
+                lessonType: roundType,
+                courseName,
+                roundScore: score,
+                holesPlayed,
+                coursePar,
+              },
+            });
+          } catch (notifyErr) {
+            console.warn('Admin notify (round uploaded) failed:', notifyErr);
+          }
+        }
       }
       qc.invalidateQueries({ queryKey: ['golf-rounds', studentId] });
       qc.invalidateQueries({ queryKey: ['admin-golf-rounds', studentId] });

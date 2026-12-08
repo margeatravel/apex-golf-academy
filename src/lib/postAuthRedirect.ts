@@ -23,3 +23,20 @@ export function consumePostAuthRedirect(): string | null {
     return path;
   } catch { return null; }
 }
+
+/**
+ * Student-only destinations a coach/admin can only open in student preview.
+ * A shared plan link (/plans?plan=pro) is the case: a coach following it
+ * must land on the plan preview, so the login flow enters preview as a
+ * student without a plan ('free') — that is what a student sees, with the
+ * "Suscribirme a <Plan>" button. Previewing as the linked plan itself would
+ * show it as "Activo" (the coach's own Pro override does the same).
+ * Returns null for destinations that need no preview.
+ */
+export function previewTierForPostAuthRedirect(
+  path: string,
+): 'free' | 'member' | 'scratch' | 'pro' | 'apex' | 'family' | null {
+  const clean = path.split('?')[0].split('#')[0];
+  if (clean === '/plans') return 'free';
+  return null;
+}

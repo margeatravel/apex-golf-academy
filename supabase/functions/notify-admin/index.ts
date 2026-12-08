@@ -106,7 +106,8 @@ type EventType =
   | "package_purchased"
   | "recurring_schedule_created"
   | "weekly_attendance_summary"
-  | "lesson_confirmed";
+  | "lesson_confirmed"
+  | "round_uploaded";
 
 interface NotifyPayload {
   eventType: EventType;
@@ -141,6 +142,12 @@ interface NotifyPayload {
   dayOfWeek?: string;          // e.g. "Monday"
   durationMinutes?: number | string;
   weeksGenerated?: number | string;
+
+  // round_uploaded (new round logged by a student)
+  courseName?: string;         // e.g. "Puerto Cancún Golf Course"
+  roundScore?: number | string; // total strokes
+  holesPlayed?: number | string; // 9 | 18
+  coursePar?: number | string;
 
   // weekly_attendance_summary (Sunday night: who confirmed next week's lessons)
   weekLabel?: string;          // e.g. "semana del 2026-12-07 al 2026-12-13"
@@ -456,6 +463,28 @@ function build(p: NotifyPayload): BuildResult {
         ctaHref: `${APP_URL}/admin/calendar`,
       };
     }
+    case "round_uploaded": {
+      const dateLabel = fmtDateCancun(p.lessonDate);
+      const score = p.roundScore != null ? String(p.roundScore) : "—";
+      const par = p.coursePar != null ? ` (par ${p.coursePar})` : "";
+      const holes = p.holesPlayed != null ? `${p.holesPlayed} hoyos` : "";
+      return {
+        subject: `Nueva ronda: ${name} · ${p.courseName || "—"} · ${score}${par}`.trim(),
+        icon: "⛳",
+        title: "Nueva ronda subida",
+        subtitle: `${name} subió una ronda nueva`,
+        detailsHtml:
+          cardRow("Alumno", name) +
+          cardRow("Email", p.studentEmail || "") +
+          cardRow("Campo", p.courseName || "—") +
+          cardRow("Fecha jugada", dateLabel || "—") +
+          cardRow("Score", `${score}${par}`) +
+          cardRow("Hoyos", holes || "—") +
+          cardRow("Tipo", p.lessonType === "tournament" ? "Torneo" : p.lessonType === "practice" ? "Práctica" : (p.lessonType || "—")),
+        ctaText: "Ver rondas",
+        ctaHref: `${APP_URL}/admin/pro-zone`,
+      };
+    }
     case "weekly_attendance_summary": {
       const group = (title: string, lines?: string[]) =>
         lines && lines.length > 0
@@ -694,6 +723,9 @@ serve(async (req: Request): Promise<Response> => {
           if (payload.paidWith) meta.paid_with = payload.paidWith;
           if (payload.lessonsRemaining != null) meta.lessons_remaining = String(payload.lessonsRemaining);
           if (payload.packageSize != null) meta.package_size = String(payload.packageSize);
+          if (payload.courseName) meta.course_name = payload.courseName;
+          if (payload.roundScore != null) meta.round_score = String(payload.roundScore);
+          if (payload.holesPlayed != null) meta.holes_played = String(payload.holesPlayed);
 
           const notifRows = adminRoles.map((r: any) => ({
             user_id: r.user_id,

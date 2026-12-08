@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Loader2 } from 'lucide-react';
 import { resolveLandingRoute, hasActiveStaffScopes } from '@/lib/staffLanding';
-import { consumePostAuthRedirect } from '@/lib/postAuthRedirect';
+import { consumePostAuthRedirect, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
+import { useAuth } from '@/contexts/AuthContext';
 
 /**
  * OAuth Callback Handler
@@ -18,6 +19,11 @@ import { consumePostAuthRedirect } from '@/lib/postAuthRedirect';
 export default function AuthCallback() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  // setPreviewTier is recreated on every AuthContext render — keep it in a
+  // ref so the callback effect below doesn't re-run on context churn.
+  const { setPreviewTier } = useAuth();
+  const setPreviewTierRef = useRef(setPreviewTier);
+  useEffect(() => { setPreviewTierRef.current = setPreviewTier; });
 
   useEffect(() => {
     const handleCallback = async () => {
@@ -48,6 +54,14 @@ export default function AuthCallback() {
           // A shared link (e.g. /plans?plan=pro) asked to come back after login.
           const pendingRedirect = consumePostAuthRedirect();
           if (pendingRedirect) {
+            // A coach/admin following a shared plan link can only open /plans
+            // in student preview (the route is student-only). Enter preview
+            // first so the guard lets the destination through instead of
+            // bouncing to /admin.
+            if (await isAdminUser(session.user.id)) {
+              const tier = previewTierForPostAuthRedirect(pendingRedirect);
+              if (tier) setPreviewTierRef.current(tier);
+            }
             navigate(pendingRedirect, { replace: true });
             return;
           }
@@ -66,6 +80,10 @@ export default function AuthCallback() {
                 }
                 const pendingRedirect = consumePostAuthRedirect();
                 if (pendingRedirect) {
+                  if (await isAdminUser(session.user.id)) {
+                    const tier = previewTierForPostAuthRedirect(pendingRedirect);
+                    if (tier) setPreviewTierRef.current(tier);
+                  }
                   navigate(pendingRedirect, { replace: true });
                   return;
                 }
@@ -89,8 +107,12 @@ export default function AuthCallback() {
     handleCallback();
   }, [navigate]);
 
-  async function markGrantUsed(grantId: string): Promise<void> {
-    try {
+  async function isAdminUser(userId: string): Promise<boolean> {
+    const { data } = await supabase.from('user_roles').select('role').eq('user_id', userId);
+    return (data ?? []).some((r: any) => r.role === 'admin');
+  }
+
+  async function markGrantUsed(grantId: string): Promise<void> {    try {
       await supabase
         .from('parent_access_grants')
         .update({ last_used_at: new Date().toISOString() })

@@ -99,6 +99,10 @@ export function ProtectedRoute({ children, requireAdmin = false, requireStudent 
     !(profile as any).onboarding_completed &&
     !(profile as any).onboarding_seen_at
   ) {
+    // Brand-new students do onboarding before they can see the page — but the
+    // login flow already consumed the saved destination, so re-save it here:
+    // StudentOnboarding consumes it again when the student finishes.
+    setPostAuthRedirect(location.pathname + location.search);
     return <Navigate to="/onboarding" replace />;
   }
 

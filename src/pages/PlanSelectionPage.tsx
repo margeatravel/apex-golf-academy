@@ -359,6 +359,18 @@ export default function PlanSelectionPage() {
       return;
     }
     planCardRefs.current[sharedPlan.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // Layout can still shift after the first scroll (fonts, the banner above
+    // the grid, slow plan data). Re-check once the page settles and scroll
+    // again only if the card still isn't fully in view.
+    const timer = window.setTimeout(() => {
+      const el = planCardRefs.current[sharedPlan.id];
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight) {
+        el.scrollIntoView({ behavior: 'auto', block: 'center' });
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
   }, [sharedPlan, activeTab, setSearchParams]);
 
   return (
