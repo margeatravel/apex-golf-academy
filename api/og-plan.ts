@@ -36,16 +36,19 @@ const PLANS: Record<string, PlanOg> = {
     title: 'Únete gratis — Margea Golf Academy',
     description:
       'Únete gratis a Margea Golf Academy: reserva clases y explora la academia.',
+    image: '/share-gratis.jpg',
   },
   family: {
     title: 'Únete al plan Familiar — Margea Golf Academy',
     description:
       'Suscríbete al plan Familiar por $59 MXN/mes: videos y reportes de tu hijo, calendario y torneos.',
+    image: '/share-familiar.jpg',
   },
   scratch: {
     title: 'Únete al plan Scratch — Margea Golf Academy',
     description:
       'Suscríbete al plan Scratch por $99 MXN/mes: acceso digital completo y Pro Zone con 15 categorías de videos y fotos.',
+    image: '/share-scratch.jpg',
   },
   pro: {
     title: 'Únete al plan Pro — Margea Golf Academy',
@@ -57,6 +60,7 @@ const PLANS: Record<string, PlanOg> = {
     title: 'Únete al plan Apex Level — Margea Golf Academy',
     description:
       'Suscríbete al plan Apex Level por $14,999 MXN/mes: coaching personal completo con Santiago, dentro y fuera del campo.',
+    image: '/share-apex.jpg',
   },
 };
 
