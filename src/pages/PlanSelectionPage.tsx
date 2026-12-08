@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Check, Crown, Sparkles, Gift, Loader2, Mail, Phone, Info, Package, ChevronRight, CheckCircle, Star, Calendar, Video, Upload, Clock, Zap, Minus, Plus, CreditCard } from 'lucide-react';
+import { Check, Crown, Sparkles, Gift, Loader2, Mail, Phone, Info, Package, ChevronRight, CheckCircle, Star, Calendar, Video, Upload, Clock, Zap, Minus, Plus, CreditCard, Link2 } from 'lucide-react';
 import { InternalHeader } from '@/components/InternalHeader';
 import { SocialFooter } from '@/components/SocialFooter';
 import { useAuth } from '@/contexts/AuthContext';
@@ -10,6 +10,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { fmtMXN, fmtMXNStr } from '@/lib/formatCurrency';
+import { copyTextToClipboard } from '@/lib/copyToClipboard';
 import { useQuery } from '@tanstack/react-query';
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -166,8 +167,14 @@ export default function PlanSelectionPage() {
 
   const [showValueBreakdown, setShowValueBreakdown] = useState<{ lower: number; upper: number; pkg10: any; pkg30: any } | null>(null);
 
+  // Switching tabs keeps the other query params (e.g. a shared ?plan=pro
+  // link must survive tab switches and the login redirect).
   const setActiveTab = (tab: TabType) => {
-    setSearchParams({ tab }, { replace: true });
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', tab);
+      return next;
+    }, { replace: true });
   };
 
   const getPlanName = (planId: PlanTier) => {
@@ -196,6 +203,19 @@ export default function PlanSelectionPage() {
   }, [searchParams]);
 
   useEffect(() => { setCurrentPlan(effectivePlan as PlanTier); }, [effectivePlan]);
+
+  // Shareable plan link: the full URL that opens this plan as a subscribe
+  // preview (/plans?tab=plans&plan=<tier>). The coach copies it from Plans &
+  // Billing (or from any plan card here) and sends it to a student.
+  const copyPlanLink = async (planId: PlanTier) => {
+    const url = `${window.location.origin}/plans?tab=plans&plan=${planId}`;
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
+      toast({ title: t('misc.plansLinkCopied'), description: t('misc.plansLinkCopiedDesc') });
+    } else {
+      toast({ title: t('misc.plansLinkCopyFailed'), description: url, variant: 'destructive' });
+    }
+  };
 
   const handleSelectPlan = async (planId: PlanTier) => {
     if (!profile?.id) return;
@@ -311,6 +331,35 @@ export default function PlanSelectionPage() {
 
   // Tab from URL param - Pro viewers land on lessons & packages, everyone else on memberships
   const activeTab = (searchParams.get('tab') as TabType) || (viewerIsPro ? 'pricing' : 'plans');
+
+  // Shared plan link (?plan=pro): the plan the coach sent the student.
+  // Validated against the plans actually listed, so a bad/old id simply
+  // highlights nothing. Prices shown are the billing_plans prices — the same
+  // for every student — never coach-preview prices.
+  const sharedPlan = useMemo(
+    () => membershipPlans.find(p => p.id === searchParams.get('plan')) ?? null,
+    [membershipPlans, searchParams],
+  );
+  const planCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const sharedPlanTabForced = useRef(false);
+
+  // A shared plan link always lands on the memberships tab (once — if the
+  // student then switches tabs on purpose, leave them there) and scrolls
+  // the shared plan into view once the cards have loaded.
+  useEffect(() => {
+    if (!sharedPlan) return;
+    if (activeTab !== 'plans') {
+      if (sharedPlanTabForced.current) return;
+      sharedPlanTabForced.current = true;
+      setSearchParams(prev => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', 'plans');
+        return next;
+      }, { replace: true });
+      return;
+    }
+    planCardRefs.current[sharedPlan.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [sharedPlan, activeTab, setSearchParams]);
 
   return (
     <div className="app-bg min-h-screen">
@@ -497,6 +546,29 @@ export default function PlanSelectionPage() {
                 );
               })()}
 
+              {/* Shared plan link — the plan the coach sent, shown as a subscribe preview. */}
+              {sharedPlan && (
+                <div
+                  className="mb-5 p-4 rounded-xl"
+                  style={{
+                    background: 'linear-gradient(135deg, rgba(240,192,64,0.12), rgba(74,124,89,0.06))',
+                    border: '1px solid rgba(240,192,64,0.35)',
+                  }}
+                >
+                  <p className="text-sm font-heading font-bold" style={{ color: '#F0C040' }}>
+                    {t('misc.plansSharedLinkBanner').replace('{plan}', sharedPlan.name)}
+                  </p>
+                  <p className="text-xs mt-1" style={{ color: '#E8D5B0', opacity: 0.6 }}>
+                    <span className="font-heading font-bold text-base" style={{ color: sharedPlan.accent }}>
+                      {sharedPlan.price}
+                    </span>
+                    {sharedPlan.period && (
+                      <span className="ml-1">MXN {sharedPlan.period}</span>
+                    )}
+                  </p>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4 items-stretch">
                 {membershipPlans.map((plan, planIndex) => {
                   const isActiveSubscription = subscribedTier === plan.id;
@@ -513,15 +585,19 @@ export default function PlanSelectionPage() {
                   const spanClass = planIndex < 3 ? 'lg:col-span-2' : 'lg:col-span-3';
                   // Courtesy months for this plan (0 = no badge).
                   const courtesyMonths = courtesyEligible ? (COURTESY_MONTHS_BY_TIER[plan.id] ?? 0) : 0;
+                  // The plan from a shared link (?plan=<id>) — highlighted as a subscribe preview.
+                  const isHighlighted = sharedPlan?.id === plan.id;
 
                   return (
                     <div
                       key={plan.id}
+                      ref={(el) => { planCardRefs.current[plan.id] = el; }}
                       className={`glass-card relative overflow-hidden transition-all h-full ${spanClass}`}
                       style={{
                         borderRadius: 20,
                         border: `1.5px solid ${accent}`,
                         background: `linear-gradient(135deg, ${hexToRgba(accent, 0.10)}, ${hexToRgba(accent, 0.03)})`,
+                        ...(isHighlighted ? { boxShadow: `0 0 0 2px ${accent}, 0 0 28px ${hexToRgba(accent, 0.4)}` } : {}),
                       }}
                     >
                       {isActiveSubscription && (
@@ -697,8 +773,19 @@ export default function PlanSelectionPage() {
                             {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />{t('misc.plansRedirecting')}</> :
                              saving ? t('misc.plansSaving') :
                              isActiveSubscription ? <><Check className="h-4 w-4 mr-2" />{t('misc.plansCurrent')}</> :
+                             isHighlighted ? t('misc.plansSubscribePlan').replace('{plan}', plan.name) :
                              plan.id === 'member' ? (currentPlan === 'member' && !isSubscribed ? t('misc.plansCurrent') : t('misc.plansSelect')) :
                              t('misc.plansJoin').replace('{plan}', plan.name)}
+                          </Button>
+
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => copyPlanLink(plan.id)}
+                            className="w-full mt-2 h-8 text-xs"
+                            style={{ color: '#E8D5B0', opacity: 0.7 }}
+                          >
+                            <Link2 className="h-3.5 w-3.5 mr-1.5" /> {t('misc.plansCopyLink')}
                           </Button>
 
                           {isPro && !isApex && !isActiveSubscription && (

@@ -14,6 +14,7 @@ import {
   ArrowUp, ArrowDown, Palette, Bell
 } from 'lucide-react';
 import { fmtMXNStr } from '@/lib/formatCurrency';
+import { copyTextToClipboard } from '@/lib/copyToClipboard';
 import { deliverClientPlansPdf } from '@/lib/clientPlansPdf';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -700,6 +701,22 @@ export function BillingPlansSection() {
                       </div>
                       <div className="flex items-center gap-2">
                         <SyncStatusBadge plan={plan} />
+                        {plan.tier_key && plan.is_active && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={async () => {
+                              const url = `${window.location.origin}/plans?tab=plans&plan=${plan.tier_key}`;
+                              const ok = await copyTextToClipboard(url);
+                              if (ok) toast.success('Link copiado', { description: `${plan.name}: ${url}` });
+                              else toast.message('Copiar link', { description: url });
+                            }}
+                            className="h-7 text-xs gap-1 text-ivory/60 hover:text-ivory"
+                            title="Copiar link para compartir con un alumno"
+                          >
+                            <LinkIcon className="h-3 w-3" /> Copiar link
+                          </Button>
+                        )}
                         {isOwner && (
                           <Button size="sm" variant="ghost" onClick={() => startEdit(plan)} className="h-7 w-7 p-0 text-ivory/40 hover:text-ivory">
                             <Pencil className="h-3 w-3" />

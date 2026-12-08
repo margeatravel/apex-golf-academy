@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { consumePostAuthRedirect } from '@/lib/postAuthRedirect';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Loader2 } from 'lucide-react';
 import { resolveLandingRoute, hasActiveStaffScopes } from '@/lib/staffLanding';
+import { consumePostAuthRedirect } from '@/lib/postAuthRedirect';
 
 /**
  * OAuth Callback Handler
@@ -45,7 +45,13 @@ export default function AuthCallback() {
             navigate('/dashboard', { replace: true });
             return;
           }
-          navigate(consumePostAuthRedirect() || await resolveLanding(session.user.id), { replace: true });
+          // A shared link (e.g. /plans?plan=pro) asked to come back after login.
+          const pendingRedirect = consumePostAuthRedirect();
+          if (pendingRedirect) {
+            navigate(pendingRedirect, { replace: true });
+            return;
+          }
+          navigate(await resolveLanding(session.user.id), { replace: true });
         } else {
           // No session yet, wait for auth state change
           const { data: { subscription } } = supabase.auth.onAuthStateChange(
@@ -58,7 +64,12 @@ export default function AuthCallback() {
                   navigate('/dashboard', { replace: true });
                   return;
                 }
-                navigate(consumePostAuthRedirect() || await resolveLanding(session.user.id), { replace: true });
+                const pendingRedirect = consumePostAuthRedirect();
+                if (pendingRedirect) {
+                  navigate(pendingRedirect, { replace: true });
+                  return;
+                }
+                navigate(await resolveLanding(session.user.id), { replace: true });
               }
             }
           );

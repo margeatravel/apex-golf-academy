@@ -1,7 +1,8 @@
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Loader2 } from 'lucide-react';
 import { getStaffLandingRoute } from '@/lib/staffLanding';
+import { setPostAuthRedirect } from '@/lib/postAuthRedirect';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -23,6 +24,7 @@ interface ProtectedRouteProps {
 
 export function ProtectedRoute({ children, requireAdmin = false, requireStudent = false, requirePermission, allowStaffPermission }: ProtectedRouteProps) {
   const { user, role, profile, loading, hasPermission, permissions, isStaff, isStaffView, isRefreshingProfile, previewTier, canSwitchViews } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -33,6 +35,10 @@ export function ProtectedRoute({ children, requireAdmin = false, requireStudent 
   }
 
   if (!user) {
+    // Remember where the user was headed (e.g. a shared plan link
+    // /plans?plan=pro) so login/signup brings them back to it. Auth.tsx
+    // and AuthCallback consume this one-shot redirect after sign-in.
+    setPostAuthRedirect(location.pathname + location.search);
     return <Navigate to="/auth" replace />;
   }
 
