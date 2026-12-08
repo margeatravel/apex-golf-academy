@@ -231,11 +231,16 @@ export default function PlanSelectionPage() {
     }
 
     if (planId === 'member') {
-      // No active paid subscription → just persist the free Member tier locally.
+      // No active paid subscription → just confirm the free Member tier.
+      // NOTE (7 Dec 2026): no client-side plan_tier write here. The
+      // restrictive RLS policy "Prevent students from changing sensitive
+      // profile fields" blocks students from changing plan_tier, so the old
+      // `update({ plan_tier: planId })` always failed for students (same
+      // bug as the onboarding "Empezar" button). New users already have
+      // plan_tier 'free' from the signup trigger, and the app treats
+      // 'free' and 'member' as the same free tier everywhere.
       setSaving(true);
       try {
-        const { error } = await supabase.from('profiles').update({ plan_tier: planId, plan_selected_at: new Date().toISOString() }).eq('id', profile.id);
-        if (error) throw error;
         await refreshProfile();
         toast({ title: t('misc.plansPlanSelectedTitle'), description: t('misc.plansPlanSelectedDesc').replace('{plan}', getPlanName(planId)) });
         navigate('/dashboard');

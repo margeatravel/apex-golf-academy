@@ -209,28 +209,18 @@ export default function StudentOnboarding() {
   };
 
   // Welcome screen (last stage, still named 'paywall' internally): "Empezar
-  // gratis" records the free tier like /plans Member does, then finishes to
-  // the dashboard; "Ver los programas" finishes to /plans, where the student
-  // picks a paid plan.
+  // gratis" finishes to the dashboard; "Ver los programas" finishes to
+  // /plans, where the student picks a paid plan.
+  // NOTE (7 Dec 2026): no client-side plan_tier write here. The restrictive
+  // RLS policy "Prevent students from changing sensitive profile fields"
+  // blocks students from changing plan_tier, so the old
+  // `update({ plan_tier: 'member' })` always failed and showed
+  // "No se pudo completar el registro" (Fernanda Sandoval). New users
+  // already have plan_tier 'free' from the signup trigger, and the app
+  // treats 'free' and 'member' as the same free tier everywhere
+  // (isFreeLike, Pro Zone mapping, trial settings), so nothing is lost.
   const finishFree = async () => {
     if (finishing) return;
-    if (user) {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ plan_tier: 'member', plan_selected_at: new Date().toISOString() } as any)
-        .eq('id', user.id);
-      if (error) {
-        toast({
-          variant: 'destructive',
-          title: language === 'en' ? 'Something went wrong' : 'No se pudo completar el registro',
-          description:
-            language === 'en'
-              ? 'We could not complete your registration, please try again.'
-              : 'No se pudo completar el registro, intenta de nuevo',
-        });
-        return;
-      }
-    }
     await finishOnboarding();
   };
 
