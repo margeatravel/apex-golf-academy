@@ -1,1 +1,7 @@
-{"rewrites":[{"source":"/c/:token","destination":"/api/share-lesson?token=:token"},{"source":"/((?!api/).*)","destination":"/index.html"}]}
+{
+  "rewrites": [
+    {"source": "/c/:token", "destination": "/api/share-lesson?token=:token"},
+    {"source": "/plans", "destination": "/api/og-plan", "has": [{"type": "header", "key": "user-agent", "value": "(?i)(whatsapp|facebookexternalhit|twitterbot|linkedinbot|telegrambot|slackbot|discordbot|pinterestbot|googlebot)"}]},
+    {"source": "/((?!api/).*)", "destination": "/index.html"}
+  ]
+}
