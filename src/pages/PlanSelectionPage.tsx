@@ -247,7 +247,7 @@ export default function PlanSelectionPage() {
     setLoadingCheckout(planId);
     try {
       const priceId = membershipPlans.find(p => p.id === planId)?.priceId || '';
-      const { data, error } = await supabase.functions.invoke('create-checkout', { body: { priceId } });
+      const { data, error } = await supabase.functions.invoke('create-checkout', { body: { priceId, studentId: profile?.id ?? null } });
       if (error) throw error;
       if (data?.url) { window.location.href = data.url; } else { throw new Error('No checkout URL received'); }
     } catch (error: any) {
@@ -279,6 +279,7 @@ export default function PlanSelectionPage() {
                 item,
                 ...(item === 'package' ? { packageSize } : {}),
                 coachId: previewCoachPricingId ?? profile?.assigned_coach_id ?? null,
+                studentId: profile?.id ?? null,
                 currency: 'mxn',
               }
             : {}),

@@ -651,6 +651,7 @@ export default function StudentDashboard() {
           quantity: individualQty,
           item: 'individual',
           coachId: previewCoachPricingId ?? profile?.assigned_coach_id ?? null,
+          studentId: profile?.id ?? null,
           currency: 'mxn',
         },
       });
