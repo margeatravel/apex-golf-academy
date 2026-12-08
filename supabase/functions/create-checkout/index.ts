@@ -61,7 +61,7 @@ serve(async (req) => {
     logStep("User authenticated", { userId: user.id, email: user.email });
 
     const body = await req.json();
-    const { priceId, mode, metadata, quantity, currency, productName, item, packageSize, coachId } = body;
+    const { priceId, mode, metadata, quantity, currency, productName, item, packageSize, coachId, studentId } = body;
     const rawQty = Number(quantity);
     if (quantity !== undefined && (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 9)) {
       return new Response(JSON.stringify({ error: "Invalid quantity. Must be an integer between 1 and 9." }), {
@@ -85,16 +85,54 @@ serve(async (req) => {
     );
 
     const SANTIAGO_COACH_ID = "13480fb4-e4d2-423c-b035-c65846b061fc";
+
+    // ── Who is this purchase for? ────────────────────────────────────────
+    // The authenticated user pays, but in coach preview the payer is the
+    // coach while the purchase is for the previewed student. Pricing (the
+    // Pro discount) and attribution must follow the STUDENT, not the payer.
+    // Candidate: the lesson's student (authoritative) > explicit studentId
+    // when the caller is that student, their assigned coach, or staff >
+    // the caller. Anything unauthorized falls back to the caller.
+    let targetStudentId = user.id;
+    let targetStudentEmail: string | null = user.email;
+    let targetStudentName: string | null = (user.user_metadata?.full_name as string) || user.email;
+    try {
+      let candidate: string | null = null;
+      const lessonId = (metadata as any)?.lesson_id;
+      if (lessonId) {
+        const { data: lesson } = await admin.from("lessons").select("student_id").eq("id", String(lessonId)).maybeSingle();
+        if ((lesson as any)?.student_id) candidate = String((lesson as any).student_id);
+      }
+      if (!candidate && typeof studentId === "string" && studentId) candidate = studentId;
+      if (candidate && candidate !== user.id) {
+        const { data: roles } = await admin.from("user_roles").select("role").eq("user_id", user.id);
+        const isStaff = (roles || []).some((r: any) => ["admin", "coach", "staff"].includes(String((r as any).role)));
+        let isAssignedCoach = false;
+        if (!isStaff) {
+          const { data: tp } = await admin.from("profiles").select("assigned_coach_id").eq("id", candidate).maybeSingle();
+          isAssignedCoach = String((tp as any)?.assigned_coach_id || "") === user.id;
+        }
+        if (isStaff || isAssignedCoach) targetStudentId = candidate;
+      }
+      if (targetStudentId !== user.id) {
+        const { data: tp } = await admin.from("profiles").select("full_name, email").eq("id", targetStudentId).maybeSingle();
+        if ((tp as any)?.email) targetStudentEmail = (tp as any).email;
+        if ((tp as any)?.full_name) targetStudentName = (tp as any).full_name;
+      }
+    } catch (e) {
+      logStep("Target student resolution failed, using caller", { error: String(e) });
+    }
+    logStep("Purchase target student resolved", { targetStudentId, callerId: user.id });
     let serverAmount: number | null = null;
     let serverPriceId: string | null = null;
     let serverProductName: string | null = null;
 
     if (item === "individual" || item === "package") {
-      // Resolve the coach: explicit coachId, else the student's assigned coach.
+      // Resolve the coach: explicit coachId, else the TARGET student's assigned coach.
       const { data: profile } = await admin
         .from("profiles")
         .select("assigned_coach_id, plan_tier, manual_plan_override, override_expires_at")
-        .eq("id", user.id)
+        .eq("id", targetStudentId)
         .maybeSingle();
 
       const resolvedCoachId = String(coachId || profile?.assigned_coach_id || SANTIAGO_COACH_ID);
@@ -135,7 +173,7 @@ serve(async (req) => {
         const { data: sub } = await admin
           .from("subscriptions")
           .select("plan_tier, is_active, status, current_period_end")
-          .eq("student_id", user.id)
+          .eq("student_id", targetStudentId)
           .eq("is_active", true)
           .order("current_period_end", { ascending: false })
           .limit(1)
@@ -145,7 +183,7 @@ serve(async (req) => {
           String((sub as any).plan_tier || "").toLowerCase() === "pro" &&
           ["active", "trialing", "past_due"].includes(String((sub as any).status || "active").toLowerCase());
       }
-      logStep("Pro eligibility resolved", { isPro, resolvedCoachId });
+      logStep("Pro eligibility resolved", { isPro, targetStudentId, resolvedCoachId });
 
       if (item === "individual") {
         const base = Number(pricing.individual_price);
@@ -241,15 +279,18 @@ serve(async (req) => {
       logStep("Found existing customer", { customerId });
     }
 
-    const origin = req.headers.get("origin") || "https://lovable.dev";
+    const origin = req.headers.get("origin") || "https://www.margeagolfacademy.com";
     const checkoutMode = mode === "payment" ? "payment" : "subscription";
     
-    // Always include student identification metadata
+    // Always include student identification metadata. The entitled student
+    // is the purchase target (in coach preview: the previewed student, not
+    // the coach). Client metadata is spread first so these server-resolved
+    // values always win.
     const sessionMetadata = {
-      student_id: user.id,
-      student_email: user.email,
-      student_name: user.user_metadata?.full_name || user.email,
       ...(metadata || {}),
+      student_id: targetStudentId,
+      student_email: targetStudentEmail,
+      student_name: targetStudentName,
     };
 
     const sessionParams: any = {
@@ -270,7 +311,7 @@ serve(async (req) => {
         const { data: activeSub } = await admin
           .from("subscriptions")
           .select("status, is_active")
-          .eq("student_id", user.id)
+          .eq("student_id", targetStudentId)
           .in("status", ["active", "trialing"])
           .limit(1)
           .maybeSingle();
@@ -278,7 +319,7 @@ serve(async (req) => {
         const { count: paymentCount } = await admin
           .from("stripe_payments")
           .select("id", { count: "exact", head: true })
-          .eq("student_id", user.id);
+          .eq("student_id", targetStudentId);
 
         const eligible = !activeSub && !(paymentCount && paymentCount > 0);
         logStep("Courtesy eligibility", { eligible, hasActiveSub: !!activeSub, paymentCount });

@@ -82,6 +82,7 @@ export function PackageSelectionModal({ open, onOpenChange }: PackageSelectionMo
           item: 'package',
           packageSize: selectedPkg.lessons,
           coachId: previewCoachPricingId ?? profile?.assigned_coach_id ?? null,
+          studentId: profile?.id ?? null,
           currency: 'mxn',
         },
       });

@@ -70,6 +70,17 @@ serve(async (req) => {
       mode: session.mode,
     });
 
+    // The purchase belongs to the student recorded in the Stripe session
+    // metadata (set server-side at checkout creation). In coach preview the
+    // caller is the coach — attributing to the caller would put the package
+    // on the wrong account. Fall back to the caller for sessions created
+    // before this metadata existed.
+    const entitledStudentId = (session.metadata as any)?.student_id || user.id;
+    const entitledStudentEmail = (session.metadata as any)?.student_email || user.email;
+    const entitledStudentName =
+      (session.metadata as any)?.student_name || user.user_metadata?.full_name || user.email;
+    logStep("Entitled student resolved", { entitledStudentId });
+
     // Determine product type from billing_plans table
     let purchaseType = "unknown";
     let packageSize = 1;
@@ -130,7 +141,7 @@ serve(async (req) => {
       const { data: pkg, error: pkgError } = await supabaseAdmin
         .from("class_packages")
         .insert({
-          user_id: user.id,
+          user_id: entitledStudentId,
           package_name: packageName,
           package_size: packageSize,
           classes_remaining: packageSize,
@@ -164,10 +175,10 @@ serve(async (req) => {
           const { data: studentProf } = await supabaseAdmin
             .from("profiles")
             .select("full_name, email")
-            .eq("id", user.id)
+            .eq("id", entitledStudentId)
             .maybeSingle();
-          const studentName = studentProf?.full_name || user.email || "A student";
-          const studentEmail = studentProf?.email || user.email || null;
+          const studentName = studentProf?.full_name || entitledStudentName || "A student";
+          const studentEmail = studentProf?.email || entitledStudentEmail || null;
           const amountMxn = Math.round(amountTotal / 100).toLocaleString("en-US");
           const { data: admins } = await supabaseAdmin
             .from("user_roles")
@@ -179,8 +190,8 @@ serve(async (req) => {
               type: "package_purchased",
               title: "💰 New package purchased",
               message: `${studentName} just bought a ${packageSize}-lesson package ($${amountMxn} MXN)`,
-              link: `/admin/students/${user.id}`,
-              metadata: { package_id: pkg.id, student_id: user.id, source: "stripe", session_id },
+              link: `/admin/students/${entitledStudentId}`,
+              metadata: { package_id: pkg.id, student_id: entitledStudentId, source: "stripe", session_id },
             }));
             await supabaseAdmin.from("notifications").insert(rows);
           }
@@ -246,7 +257,7 @@ serve(async (req) => {
       const { data: ar, error: arError } = await supabaseAdmin
         .from("analysis_requests")
         .insert({
-          student_id: user.id,
+          student_id: entitledStudentId,
           amount: amountTotal / 100,
           payment_status: "paid",
           delivery_status: "pending",
@@ -264,13 +275,13 @@ serve(async (req) => {
           const { data: studentProf } = await supabaseAdmin
             .from("profiles")
             .select("full_name, email")
-            .eq("id", user.id)
+            .eq("id", entitledStudentId)
             .maybeSingle();
           await supabaseAdmin.functions.invoke("notify-admin", {
             body: {
               eventType: "payment_received",
-              studentName: studentProf?.full_name || user.email || "A student",
-              studentEmail: studentProf?.email || user.email,
+              studentName: studentProf?.full_name || entitledStudentName || "A student",
+              studentEmail: studentProf?.email || entitledStudentEmail,
               amount: amountTotal / 100,
               currency: (currency || "mxn"),
               concept: "Video Analysis",
@@ -318,13 +329,13 @@ serve(async (req) => {
             current_period_end: periodEndUnix ? new Date(periodEndUnix * 1000).toISOString() : null,
             plan_selected_at: new Date().toISOString(),
           })
-          .eq("id", user.id);
+          .eq("id", entitledStudentId);
 
         // Upsert subscription row
         const subRecord = {
-          student_id: user.id,
-          student_email: user.email,
-          student_name: user.user_metadata?.full_name || user.email,
+          student_id: entitledStudentId,
+          student_email: entitledStudentEmail,
+          student_name: entitledStudentName,
           billing_plan_id: billingPlanId,
           plan_name: bp?.name || product?.name || "Subscription",
           plan_tier: planTier,
@@ -369,9 +380,9 @@ serve(async (req) => {
             const { data: studentProf } = await supabaseAdmin
               .from("profiles")
               .select("full_name")
-              .eq("id", user.id)
+              .eq("id", entitledStudentId)
               .maybeSingle();
-            const studentName = studentProf?.full_name || user.email || "A student";
+            const studentName = studentProf?.full_name || entitledStudentName || "A student";
             const planLabel = (planTier || product?.name || "membership").toString();
             const planDisplay = planLabel.charAt(0).toUpperCase() + planLabel.slice(1);
             const intervalLabel = subItem?.price.recurring?.interval || "month";
@@ -392,10 +403,10 @@ serve(async (req) => {
                 type: "subscription_started",
                 title: "🎉 New subscriber",
                 message,
-                link: `/admin/students/${user.id}`,
+                link: `/admin/students/${entitledStudentId}`,
                 metadata: {
                   stripe_subscription_id: subscription.id,
-                  student_id: user.id,
+                  student_id: entitledStudentId,
                   plan_tier: planTier,
                   source: "verify_checkout",
                   session_id,
@@ -410,7 +421,7 @@ serve(async (req) => {
 
           // Send subscription confirmation email to the student — non-blocking
           try {
-            const recipient = user.email;
+            const recipient = entitledStudentEmail;
             const planForEmail = (planTier || "").toLowerCase();
             if (recipient && (planForEmail === "scratch" || planForEmail === "pro")) {
               const renewalDate = periodEndUnix
@@ -454,9 +465,9 @@ serve(async (req) => {
           stripe_payment_intent_id: paymentIntentId,
           stripe_checkout_session_id: session_id,
           stripe_customer_id: session.customer as string || null,
-          student_id: user.id,
-          student_email: user.email,
-          student_name: user.user_metadata?.full_name || user.email,
+          student_id: entitledStudentId,
+          student_email: entitledStudentEmail,
+          student_name: entitledStudentName,
           stripe_product_id: product?.id || null,
           stripe_price_id: price?.id || null,
           product_name: product?.name || planRecord?.name || "Purchase",
