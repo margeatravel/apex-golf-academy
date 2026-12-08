@@ -1,8 +1,9 @@
+import { useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth, readStoredPreviewTier } from '@/contexts/AuthContext';
+import { useAuth, readStoredPreviewTier, storePreviewTier } from '@/contexts/AuthContext';
 import { Loader2 } from 'lucide-react';
 import { getStaffLandingRoute } from '@/lib/staffLanding';
-import { setPostAuthRedirect } from '@/lib/postAuthRedirect';
+import { setPostAuthRedirect, peekPostAuthRedirect, clearPostAuthRedirect, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -23,8 +24,19 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, requireAdmin = false, requireStudent = false, requirePermission, allowStaffPermission }: ProtectedRouteProps) {
-  const { user, role, profile, loading, hasPermission, permissions, isStaff, isStaffView, isRefreshingProfile, previewTier, canSwitchViews } = useAuth();
+  const { user, role, profile, loading, hasPermission, permissions, isStaff, isStaffView, isRefreshingProfile, previewTier, setPreviewTier, canSwitchViews } = useAuth();
   const location = useLocation();
+
+  // If the guard self-healed into preview via sessionStorage (see the
+  // requireStudent branch below), sync the React preview state so pages read
+  // previewTier from context. This only fires when storage and state
+  // disagree (storage set, state null): fresh loads initialize state from
+  // storage, and clearPreview clears both — so it never loops or overrides
+  // an exit from preview.
+  const storedPreviewTier = role === 'admin' && !previewTier ? readStoredPreviewTier() : null;
+  useEffect(() => {
+    if (storedPreviewTier) setPreviewTier(storedPreviewTier);
+  }, [storedPreviewTier, setPreviewTier]);
 
   if (loading) {
     return (
@@ -82,12 +94,35 @@ export function ProtectedRoute({ children, requireAdmin = false, requireStudent 
     const effectivePreviewTier =
       previewTier ?? (role === 'admin' ? readStoredPreviewTier() : null);
     if (role === 'admin' && effectivePreviewTier) return <>{children}</>;
+    // Self-heal: the login flow's preview entry was lost (stale bundle,
+    // double effect run, storage timing) but a saved post-login redirect
+    // points exactly at this page. Enter student preview for it now instead
+    // of bouncing to /admin and losing the destination. The tier is written
+    // to sessionStorage synchronously (mirrors setPreviewTier) so this very
+    // render passes; the effect above syncs the React state right after.
+    if (role === 'admin' && !effectivePreviewTier) {
+      const pending = peekPostAuthRedirect();
+      if (pending === location.pathname + location.search) {
+        const tier = previewTierForPostAuthRedirect(pending);
+        if (tier) {
+          storePreviewTier(tier);
+          clearPostAuthRedirect();
+          return <>{children}</>;
+        }
+      }
+    }
     // Additive: staff/coach with the granted scope may use this student-facing
     // route (e.g. Pro Zone / Margea AI for staff with 'pro_zone' access area).
     if (allowStaffPermission && (role === 'admin' || role === 'coach' || isStaffView) && hasPermission(allowStaffPermission)) {
       return <>{children}</>;
     }
-    if (role === 'admin' || role === 'coach') return <Navigate to="/admin" replace />;
+    if (role === 'admin' || role === 'coach') {
+      // Last resort: remember where the user was headed so a later login
+      // returns here instead of losing the destination (same pattern as the
+      // onboarding re-save below).
+      setPostAuthRedirect(location.pathname + location.search);
+      return <Navigate to="/admin" replace />;
+    }
     // Dual-role users (staff + student) keep full access to the student portal.
     if (canSwitchViews) return <>{children}</>;
     if (isStaffView) {

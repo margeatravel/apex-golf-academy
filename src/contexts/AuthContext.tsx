@@ -295,6 +295,19 @@ export function readStoredPreviewTier(): PreviewTier | null {
   return (PREVIEW_TIERS as readonly string[]).includes(v ?? '') ? (v as PreviewTier) : null;
 }
 
+/**
+ * Persist the preview tier to sessionStorage ONLY (no React state). Mirrors
+ * the storage write setPreviewTier does. Used by the route guard's self-heal:
+ * when an admin lands on a student-only destination via a saved post-login
+ * redirect but React preview state never arrived, the guard writes the tier
+ * here so the destination renders on the very first pass; a companion effect
+ * in the guard syncs the React state right after.
+ */
+export function storePreviewTier(tier: PreviewTier): void {
+  if (typeof window === 'undefined') return;
+  window.sessionStorage.setItem(PREVIEW_TIER_KEY, tier);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);

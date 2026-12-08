@@ -16,7 +16,7 @@ import googleLogo from '@/assets/brands/google.svg';
 import { AuthHero } from '@/components/marketing/AuthHero';
 import { MarketingShowcase } from '@/components/marketing/MarketingShowcase';
 import { z } from 'zod';
-import { consumePostAuthRedirect, enterPreviewTier, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
+import { peekPostAuthRedirect, clearPostAuthRedirect, enterPreviewTier, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
 import ApexBrand, { ApexMark } from '@/components/ApexBrand';
 
 const authSchema = z.object({
@@ -233,7 +233,11 @@ export default function Auth() {
         }
       }
       // Shared lesson link (/clase/:token) asked to come back after login.
-      const pendingRedirect = consumePostAuthRedirect();
+      // PEEK (don't consume yet): if anything between here and the
+      // navigation fails, the destination must survive for a retry — and
+      // the route guard self-heals from it (see ProtectedRoute). Clear
+      // only after navigate() has been called.
+      const pendingRedirect = peekPostAuthRedirect();
       if (pendingRedirect) {
         // A coach/admin following a shared plan link can only open /plans in
         // student preview (the route is student-only). Enter preview first so
@@ -243,6 +247,7 @@ export default function Auth() {
           if (tier) enterPreviewTier(setPreviewTierRef.current, tier);
         }
         navigate(pendingRedirect, { replace: true });
+        clearPostAuthRedirect();
         return;
       }
       if (role === 'admin' || role === 'coach') {

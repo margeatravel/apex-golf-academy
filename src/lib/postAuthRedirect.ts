@@ -15,15 +15,26 @@ export function setPostAuthRedirect(path: string) {
 }
 
 export function consumePostAuthRedirect(): string | null {
+  const path = peekPostAuthRedirect();
+  if (path) clearPostAuthRedirect();
+  return path;
+}
+
+/** Non-destructive read of the saved post-login destination (same validation/TTL as consume). */
+export function peekPostAuthRedirect(): string | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
-    localStorage.removeItem(KEY);
     const { path, at } = JSON.parse(raw);
     if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) return null;
     if (typeof at !== 'number' || Date.now() - at > TTL_MS) return null;
     return path;
   } catch { return null; }
+}
+
+/** Delete the saved post-login destination without reading it. */
+export function clearPostAuthRedirect(): void {
+  try { localStorage.removeItem(KEY); } catch { /* ignore */ }
 }
 
 /**

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Loader2 } from 'lucide-react';
 import { resolveLandingRoute, hasActiveStaffScopes } from '@/lib/staffLanding';
-import { consumePostAuthRedirect, enterPreviewTier, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
+import { peekPostAuthRedirect, clearPostAuthRedirect, enterPreviewTier, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
 import { useAuth } from '@/contexts/AuthContext';
 
 /**
@@ -52,7 +52,9 @@ export default function AuthCallback() {
             return;
           }
           // A shared link (e.g. /plans?plan=pro) asked to come back after login.
-          const pendingRedirect = consumePostAuthRedirect();
+          // Peek (don't consume yet) so a failed navigation doesn't lose it;
+          // clear only after navigate() has been called.
+          const pendingRedirect = peekPostAuthRedirect();
           if (pendingRedirect) {
             // A coach/admin following a shared plan link can only open /plans
             // in student preview (the route is student-only). Enter preview
@@ -63,6 +65,7 @@ export default function AuthCallback() {
               if (tier) enterPreviewTier(setPreviewTierRef.current, tier);
             }
             navigate(pendingRedirect, { replace: true });
+            clearPostAuthRedirect();
             return;
           }
           navigate(await resolveLanding(session.user.id), { replace: true });
@@ -78,13 +81,14 @@ export default function AuthCallback() {
                   navigate('/dashboard', { replace: true });
                   return;
                 }
-                const pendingRedirect = consumePostAuthRedirect();
+                const pendingRedirect = peekPostAuthRedirect();
                 if (pendingRedirect) {
                   if (await isAdminUser(session.user.id)) {
                     const tier = previewTierForPostAuthRedirect(pendingRedirect);
                     if (tier) enterPreviewTier(setPreviewTierRef.current, tier);
                   }
                   navigate(pendingRedirect, { replace: true });
+                  clearPostAuthRedirect();
                   return;
                 }
                 navigate(await resolveLanding(session.user.id), { replace: true });
