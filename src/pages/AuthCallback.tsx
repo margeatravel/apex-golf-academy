@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Loader2 } from 'lucide-react';
 import { resolveLandingRoute, hasActiveStaffScopes } from '@/lib/staffLanding';
-import { consumePostAuthRedirect, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
+import { consumePostAuthRedirect, enterPreviewTier, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
 import { useAuth } from '@/contexts/AuthContext';
 
 /**
@@ -60,7 +60,7 @@ export default function AuthCallback() {
             // bouncing to /admin.
             if (await isAdminUser(session.user.id)) {
               const tier = previewTierForPostAuthRedirect(pendingRedirect);
-              if (tier) setPreviewTierRef.current(tier);
+              if (tier) enterPreviewTier(setPreviewTierRef.current, tier);
             }
             navigate(pendingRedirect, { replace: true });
             return;
@@ -82,7 +82,7 @@ export default function AuthCallback() {
                 if (pendingRedirect) {
                   if (await isAdminUser(session.user.id)) {
                     const tier = previewTierForPostAuthRedirect(pendingRedirect);
-                    if (tier) setPreviewTierRef.current(tier);
+                    if (tier) enterPreviewTier(setPreviewTierRef.current, tier);
                   }
                   navigate(pendingRedirect, { replace: true });
                   return;

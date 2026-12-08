@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, readStoredPreviewTier } from '@/contexts/AuthContext';
 import { Loader2 } from 'lucide-react';
 import { getStaffLandingRoute } from '@/lib/staffLanding';
 import { setPostAuthRedirect } from '@/lib/postAuthRedirect';
@@ -73,7 +73,15 @@ export function ProtectedRoute({ children, requireAdmin = false, requireStudent 
         </div>
       );
     }
-    if (role === 'admin' && previewTier) return <>{children}</>;
+    // Admin preview: React `previewTier` state may not have flushed yet when
+    // the login flow navigates straight to a student-only destination
+    // (setPreviewTier + navigate in the same tick). The tier is also written
+    // SYNCHRONOUSLY to sessionStorage before navigating, so fall back to it —
+    // otherwise the guard bounces the admin to /admin on the first render and
+    // the (already consumed) post-login destination is lost for good.
+    const effectivePreviewTier =
+      previewTier ?? (role === 'admin' ? readStoredPreviewTier() : null);
+    if (role === 'admin' && effectivePreviewTier) return <>{children}</>;
     // Additive: staff/coach with the granted scope may use this student-facing
     // route (e.g. Pro Zone / Margea AI for staff with 'pro_zone' access area).
     if (allowStaffPermission && (role === 'admin' || role === 'coach' || isStaffView) && hasPermission(allowStaffPermission)) {

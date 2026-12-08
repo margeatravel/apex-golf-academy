@@ -16,7 +16,7 @@ import googleLogo from '@/assets/brands/google.svg';
 import { AuthHero } from '@/components/marketing/AuthHero';
 import { MarketingShowcase } from '@/components/marketing/MarketingShowcase';
 import { z } from 'zod';
-import { consumePostAuthRedirect, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
+import { consumePostAuthRedirect, enterPreviewTier, previewTierForPostAuthRedirect } from '@/lib/postAuthRedirect';
 import ApexBrand, { ApexMark } from '@/components/ApexBrand';
 
 const authSchema = z.object({
@@ -240,7 +240,7 @@ export default function Auth() {
         // the guard lets the destination through instead of bouncing to /admin.
         if (role === 'admin') {
           const tier = previewTierForPostAuthRedirect(pendingRedirect);
-          if (tier) setPreviewTierRef.current(tier);
+          if (tier) enterPreviewTier(setPreviewTierRef.current, tier);
         }
         navigate(pendingRedirect, { replace: true });
         return;

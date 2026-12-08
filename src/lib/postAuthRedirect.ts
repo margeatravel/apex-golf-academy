@@ -1,3 +1,5 @@
+import { flushSync } from 'react-dom';
+
 /**
  * One-shot "come back here after login/signup/onboarding" path, used by the
  * shared lesson page (/clase/:token). Stored in localStorage (not session)
@@ -39,4 +41,30 @@ export function previewTierForPostAuthRedirect(
   const clean = path.split('?')[0].split('#')[0];
   if (clean === '/plans') return 'free';
   return null;
+}
+
+/**
+ * Enter student preview for a post-login destination, committing the preview
+ * state BEFORE the caller navigates, so the guard and the destination page
+ * see it on the very first render. A plain set + immediate navigate races:
+ * the guard's first render of the destination can run before the preview
+ * state has flushed, and it bounces the admin to /admin — losing the
+ * (already consumed) destination for good. If the synchronous flush ever
+ * fails, fall back to the plain set: the guard also reads the
+ * synchronously-written sessionStorage tier, so the preview still lands.
+ */
+export function enterPreviewTier(
+  setPreviewTier: (
+    tier: 'free' | 'member' | 'scratch' | 'pro' | 'apex' | 'family' | null,
+    options?: { coachPricingId?: string | null },
+  ) => void,
+  tier: 'free' | 'member' | 'scratch' | 'pro' | 'apex' | 'family',
+): void {
+  try {
+    flushSync(() => {
+      setPreviewTier(tier);
+    });
+  } catch {
+    setPreviewTier(tier);
+  }
 }

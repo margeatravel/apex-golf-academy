@@ -276,6 +276,25 @@ export interface AuthContextType {
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/**
+ * sessionStorage key for the admin tier preview. setPreviewTier writes it
+ * SYNCHRONOUSLY (before any navigation), so it is the one source the route
+ * guard can trust on the very first render of a destination — React state
+ * may not have flushed yet when the navigation commits (that race is what
+ * bounced a shared plan link back to /admin after login).
+ */
+const PREVIEW_TIER_KEY = 'apex_preview_tier';
+
+const PREVIEW_TIERS = ['free', 'member', 'scratch', 'pro', 'apex', 'family'] as const;
+type PreviewTier = (typeof PREVIEW_TIERS)[number];
+
+/** Read the preview tier straight from sessionStorage (synchronous). */
+export function readStoredPreviewTier(): PreviewTier | null {
+  if (typeof window === 'undefined') return null;
+  const v = window.sessionStorage.getItem(PREVIEW_TIER_KEY);
+  return (PREVIEW_TIERS as readonly string[]).includes(v ?? '') ? (v as PreviewTier) : null;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -293,13 +312,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isRefreshingProfile, setIsRefreshingProfile] = useState(false);
   const [previewTier, setPreviewTierState] = useState<
     'free' | 'member' | 'scratch' | 'pro' | 'apex' | 'family' | null
-  >(() => {
-    if (typeof window === 'undefined') return null;
-    const v = window.sessionStorage.getItem('apex_preview_tier');
-    return v === 'free' || v === 'member' || v === 'scratch' || v === 'pro' || v === 'apex' || v === 'family'
-      ? v
-      : null;
-  });
+  >(() => readStoredPreviewTier());
   const [previewCoachId, setPreviewCoachIdState] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     return window.sessionStorage.getItem('apex_preview_coach_id') || null;
@@ -331,7 +344,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPreviewCoachLabelState(null);
     setPreviewCoachPricingIdState(null);
     if (typeof window !== 'undefined') {
-      window.sessionStorage.removeItem('apex_preview_tier');
+      window.sessionStorage.removeItem(PREVIEW_TIER_KEY);
       window.sessionStorage.removeItem('apex_preview_coach_id');
       window.sessionStorage.removeItem('apex_preview_coach_label');
       window.sessionStorage.removeItem('apex_preview_coach_pricing_id');
@@ -400,14 +413,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPreviewCoachPricingIdState(nextCoachPricingId);
     if (typeof window !== 'undefined') {
       if (tier) {
-        window.sessionStorage.setItem('apex_preview_tier', tier);
+        window.sessionStorage.setItem(PREVIEW_TIER_KEY, tier);
         if (nextCoachPricingId) {
           window.sessionStorage.setItem('apex_preview_coach_pricing_id', nextCoachPricingId);
         } else {
           window.sessionStorage.removeItem('apex_preview_coach_pricing_id');
         }
       } else {
-        window.sessionStorage.removeItem('apex_preview_tier');
+        window.sessionStorage.removeItem(PREVIEW_TIER_KEY);
         window.sessionStorage.removeItem('apex_preview_coach_pricing_id');
       }
     }
