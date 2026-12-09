@@ -1024,10 +1024,24 @@ Deno.serve(async (req) => {
     if (userErr || !userData?.user) {
       return jsonResp({ error: "Invalid session." }, 401);
     }
-    const userId = userData.user.id;
+    const callerId = userData.user.id;
 
     const body = await req.json().catch(() => null);
     if (!body) return jsonResp({ error: "Invalid JSON body." }, 400);
+
+    // Vista previa de alumno (9 dic 2026): el admin está logueado con SU sesión,
+    // así que el front manda preview_student_id. Si can_preview_student lo
+    // autoriza (solo admin), todo el contexto, la sesión y el log se hacen con
+    // el alumno. La memoria del alumno NO se actualiza con preguntas del coach.
+    let userId = callerId;
+    let isPreview = false;
+    const previewId = typeof body.preview_student_id === "string" ? body.preview_student_id : "";
+    if (previewId && previewId !== callerId) {
+      const { data: canPreview } = await userClient.rpc("can_preview_student", { _student_id: previewId });
+      if (canPreview !== true) return jsonResp({ error: "Preview not allowed." }, 403);
+      userId = previewId;
+      isPreview = true;
+    }
 
     const inputType = String(body.input_type ?? "");
     const studentInput = String(body.student_input ?? "").trim();
@@ -1069,7 +1083,7 @@ Deno.serve(async (req) => {
       const { data: roleRows } = await adminClient
         .from("user_roles")
         .select("role")
-        .eq("user_id", userId);
+        .eq("user_id", callerId);
       const isStaffLike = (roleRows ?? []).some((r: any) =>
         r.role === "admin" || r.role === "coach" || r.role === "staff"
       );
@@ -1251,6 +1265,7 @@ Deno.serve(async (req) => {
       flattenedAnswer: string;
     }) {
       try {
+        if (isPreview) return; // no contaminar la memoria del alumno desde la vista previa
         if (SKIP_MEMORY_INTENTS.has(args.intent)) return;
         const userPayload = [
           `Existing memory: ${existingMemory ? existingMemory : "(none yet)"}`,

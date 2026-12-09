@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { AiCoachResponseCard, type AiCoachSession } from "@/components/AiCoachResponseCard";
 import { useAuth } from "@/contexts/AuthContext";
+import { useStudentPreview } from "@/contexts/StudentPreviewContext";
 import { useApexAiAccess } from "@/hooks/useApexAiAccess";
 import { ApexAiTeaser } from "@/components/apex-ai/ApexAiTeaser";
 import {
@@ -25,6 +26,9 @@ type ChatMessage =
 export default function StudentAiCoach() {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
+  // En vista previa la sesión es del admin: mandar el alumno para que la IA use SU perfil.
+  const { isStudentPreview, studentId: previewStudentId } = useStudentPreview();
+  const previewBody = isStudentPreview && previewStudentId ? { preview_student_id: previewStudentId } : {};
   const { loading, profile, hasPermission, isStaffView, role, previewTier } = useAuth();
   const planAllowsApexAi = useApexAiAccess();
   // While an admin is previewing a tier, the preview tier alone decides access —
@@ -106,7 +110,7 @@ export default function StudentAiCoach() {
     setSubmitting(true);
     try {
       const { data, error } = await supabase.functions.invoke("apex-ai-training-plan", {
-        body: { plan_type: planType, language, days },
+        body: { plan_type: planType, language, days, ...previewBody },
       });
       if (error) throw error;
       const d: any = data;
@@ -190,6 +194,7 @@ export default function StudentAiCoach() {
           student_input: trimmed,
           conversation_history: history,
           language,
+          ...previewBody,
         },
       });
       if (error) throw error;

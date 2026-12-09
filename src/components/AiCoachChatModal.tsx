@@ -4,6 +4,7 @@ import { Send, Sparkles, Loader2, Info, X } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { useStudentPreview } from "@/contexts/StudentPreviewContext";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
@@ -27,6 +28,9 @@ type ChatMessage =
 export function AiCoachChatModal({ open, onOpenChange }: Props) {
   const { user } = useAuth();
   const { language } = useLanguage();
+  // En vista previa la sesión es del admin: mandar el alumno para que la IA use SU perfil.
+  const { isStudentPreview, studentId: previewStudentId } = useStudentPreview();
+  const previewBody = isStudentPreview && previewStudentId ? { preview_student_id: previewStudentId } : {};
   const navigate = useNavigate();
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -97,6 +101,7 @@ export function AiCoachChatModal({ open, onOpenChange }: Props) {
           student_input: trimmed,
           conversation_history: history,
           language,
+          ...previewBody,
         },
       });
       if (error) throw error;
@@ -189,7 +194,7 @@ export function AiCoachChatModal({ open, onOpenChange }: Props) {
     setSubmitting(true);
     try {
       const { data, error } = await supabase.functions.invoke("apex-ai-training-plan", {
-        body: { plan_type: planType, language, days },
+        body: { plan_type: planType, language, days, ...previewBody },
       });
       if (error) throw error;
       const d: any = data;

@@ -124,10 +124,18 @@ Deno.serve(async (req) => {
     });
     const { data: userData, error: userErr } = await userClient.auth.getUser();
     if (userErr || !userData?.user) return jsonResp({ error: "Invalid session." }, 401);
-    const userId = userData.user.id;
+    let userId = userData.user.id;
 
     const body = await req.json().catch(() => null);
     if (!body) return jsonResp({ error: "Invalid JSON body." }, 400);
+
+    // Vista previa de alumno: el plan se arma con los datos del alumno y queda a su nombre.
+    const previewId = typeof body.preview_student_id === "string" ? body.preview_student_id : "";
+    if (previewId && previewId !== userId) {
+      const { data: canPreview } = await userClient.rpc("can_preview_student", { _student_id: previewId });
+      if (canPreview !== true) return jsonResp({ error: "Preview not allowed." }, 403);
+      userId = previewId;
+    }
 
     const planType = String(body.plan_type ?? "");
     const focusNote = String(body.focus_note ?? "").trim().slice(0, 500);
