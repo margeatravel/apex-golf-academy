@@ -1,8 +1,9 @@
 // Margea AI Custom Training Plan generator
 // Gated to active subscribers (Scratch / Pro / Apex / SC included).
-// Generates a structured training plan via Lovable AI Gateway and persists it to ai_training_plans.
+// Generates a structured training plan via Gemini (_shared/geminiChat.ts) and persists it to ai_training_plans.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { geminiChat, hasGeminiKey } from "../_shared/geminiChat.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -108,11 +109,10 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
     const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    if (!LOVABLE_API_KEY) return jsonResp({ error: "AI is not configured." }, 500);
+    if (!hasGeminiKey()) return jsonResp({ error: "AI is not configured." }, 500);
 
     const authHeader = req.headers.get("Authorization") ?? "";
     if (!authHeader.startsWith("Bearer ")) {
@@ -290,13 +290,7 @@ Deno.serve(async (req) => {
       .join("\n");
 
     const model = "google/gemini-3-flash-preview";
-    const aiResp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+    const aiResp = await geminiChat({
         model,
         messages: [
           {
@@ -311,7 +305,6 @@ Deno.serve(async (req) => {
         ],
         tools: [PLAN_TOOL],
         tool_choice: { type: "function", function: { name: "return_training_plan" } },
-      }),
     });
 
     if (!aiResp.ok) {

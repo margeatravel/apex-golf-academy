@@ -1,9 +1,10 @@
 // AI Golf Coach edge function
-// Uses the Lovable AI Gateway (OpenAI-compatible) so no OpenAI key is needed.
+// Uses Gemini directly (OpenAI-compatible endpoint) via _shared/geminiChat.ts.
 // The student JWT is validated, the call is made server-side, and the full
 // request/response is persisted to public.ai_coach_sessions.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { geminiChat, hasGeminiKey } from "../_shared/geminiChat.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1002,12 +1003,11 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
     const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-    if (!LOVABLE_API_KEY) {
+    if (!hasGeminiKey()) {
       return jsonResp({ error: "AI is not configured." }, 500);
     }
 
@@ -1219,17 +1219,10 @@ Deno.serve(async (req) => {
     }
     const sessionId = inserted.id;
 
-    const model = "google/gemini-3-flash-preview";
+    const model = "gemini-3.5-flash"; // etiqueta guardada en ai_coach_sessions; geminiChat decide el modelo real
 
     async function callGateway(payload: unknown) {
-      return await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${LOVABLE_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
+      return await geminiChat(payload as Record<string, unknown>);
     }
 
     async function failSession(reason: string, status = 502, payload?: unknown) {
