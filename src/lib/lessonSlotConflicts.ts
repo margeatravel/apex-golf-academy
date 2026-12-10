@@ -2,6 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { timeToMinutes, getSlotDurationMinutes } from '@/components/calendar/calendarTypes';
 import { weekdayOfDate, formatTime12 } from '@/lib/affectedStudentsOnDate';
 import { isCadenceWeek } from '@/lib/recurringCadence';
+import { fetchMovedOccurrenceKeys } from '@/components/calendar/movedOccurrences';
 
 /**
  * Single source of truth for "is this wall-clock slot free?" on the client.
@@ -102,7 +103,7 @@ export async function findSlotConflicts(opts: {
   );
   // Resolve the configuration in effect on dateStr (pending_* once effective),
   // then keep only slots that land on this weekday and cadence week.
-  const recurring = ((recurringRes.data as any[]) || [])
+  const resolved = ((recurringRes.data as any[]) || [])
     .map((r) => {
       const eff = r.pending_effective_date && String(r.pending_effective_date).substring(0, 10) <= dateStr;
       if (!eff) return r;
@@ -115,10 +116,20 @@ export async function findSlotConflicts(opts: {
         interval_weeks: r.pending_interval_weeks ?? r.interval_weeks,
         interval_anchor: r.pending_interval_anchor ?? r.interval_anchor,
       };
-    })
+    });
+  // An occurrence moved to another day of the same week (e.g. Thu → Fri)
+  // frees its original day — same rule the Live Calendar uses to hide it.
+  const movedKeys = await fetchMovedOccurrenceKeys(
+    resolved.filter((r) => r.weekday === weekday),
+    dateStr,
+    dateStr,
+    coachId,
+  );
+  const recurring = resolved
     .filter(
       (r) =>
         r.weekday === weekday &&
+        !movedKeys.has(`${dateStr}|${r.id}`) &&
         r.id !== opts.excludeRecurringSlotId &&
         !slotsWithLesson.has(r.id) &&
         !(r.starts_on && String(r.starts_on).substring(0, 10) > dateStr) &&
