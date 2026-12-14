@@ -207,8 +207,11 @@ serve(async (req) => {
         const d = (row as any).metadata?.blockDate;
         if (!d) continue;
         const sid = (row as any).metadata?.student_id;
+        // Dedupe by student when known: siblings sharing a parent inbox
+        // each get their own notice. Email keys only for old log rows
+        // without student_id.
         if (sid) alreadySent.add(`${d}|id:${sid}`);
-        for (const e of String((row as any).recipient_email || "").split(",")) {
+        else for (const e of String((row as any).recipient_email || "").split(",")) {
           const email = e.trim().toLowerCase();
           if (email) alreadySent.add(`${d}|${email}`);
         }
@@ -238,11 +241,13 @@ serve(async (req) => {
         .filter((e, i, a) => typeof e === "string" && e.includes("@") && !e.endsWith("@placeholder.sc") && a.indexOf(e) === i);
       if (to.length === 0) continue;
       const rDate = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : blockDate;
-      const dedupeKeys = [
-        ...(r.student_id ? [`${rDate}|id:${r.student_id}`] : []),
-        ...to.map((e) => `${rDate}|${e.toLowerCase()}`),
-      ];
-      if (dedupeKeys.some((k) => alreadySent.has(k) || seenThisRequest.has(k))) { skipped++; continue; }
+      const dedupeKeys = r.student_id
+        ? [`${rDate}|id:${r.student_id}`]
+        : to.map((e) => `${rDate}|${e.toLowerCase()}`);
+      const ownEmailKey = r.email && !r.email.endsWith("@placeholder.sc")
+        ? `${rDate}|${r.email.toLowerCase()}` : null;
+      if (dedupeKeys.some((k) => alreadySent.has(k) || seenThisRequest.has(k))
+        || (ownEmailKey && alreadySent.has(ownEmailKey))) { skipped++; continue; }
       dedupeKeys.forEach((k) => seenThisRequest.add(k));
       const dateLabel = fmtDateEs(rDate);
       const subject = `Cambio en tu clase — ${dateLabel}`;

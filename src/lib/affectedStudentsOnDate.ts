@@ -54,23 +54,40 @@ export async function getAffectedStudentsOnDate(
   void weekday;
   const { data: lessons } = await supabase
     .from('lessons')
-    .select('student_id, lesson_time, status, skipped')
+    .select('id, student_id, lesson_time, status, skipped, package_id')
     .eq('coach_id', coachId)
     .eq('lesson_date', dateStr)
     .neq('status', 'cancelled');
 
   const byStudent = new Map<string, AffectedStudent>();
-  ((lessons ?? []) as any[]).forEach((l) => {
-    if (!l.student_id || l.skipped) return;
-    if (byStudent.has(l.student_id)) return;
-    byStudent.set(l.student_id, {
-      student_id: l.student_id,
-      name: '',
-      email: '',
-      time: String(l.lesson_time || '').slice(0, 5),
-      source: 'lesson',
+  const addAffected = (studentId: any, time: any) => {
+    if (!studentId || byStudent.has(studentId)) return;
+    byStudent.set(studentId, {
+      student_id: studentId, name: '', email: '',
+      time: String(time || '').slice(0, 5), source: 'lesson',
     });
-  });
+  };
+  const liveLessons = ((lessons ?? []) as any[]).filter((l) => !l.skipped);
+  liveLessons.forEach((l) => addAffected(l.student_id, l.lesson_time));
+  // Joint lessons: every attendee is affected, not only lessons.student_id.
+  const lessonIds = liveLessons.map((l) => l.id).filter(Boolean);
+  if (lessonIds.length) {
+    const { data: atts } = await supabase.from('lesson_attendees')
+      .select('lesson_id, student_id').in('lesson_id', lessonIds);
+    const timeByLesson = new Map(liveLessons.map((l) => [l.id, l.lesson_time]));
+    (atts ?? []).forEach((a: any) => addAffected(a.student_id, timeByLesson.get(a.lesson_id)));
+  }
+  // Shared packages: owner + every member attend the slot.
+  const pkgIds = [...new Set(liveLessons.map((l) => l.package_id).filter(Boolean))];
+  if (pkgIds.length) {
+    const [{ data: pkgs }, { data: members }] = await Promise.all([
+      supabase.from('class_packages').select('id, user_id').in('id', pkgIds),
+      supabase.from('package_members').select('package_id, student_id').in('package_id', pkgIds),
+    ]);
+    const timeByPkg = new Map(liveLessons.filter((l) => l.package_id).map((l) => [l.package_id, l.lesson_time]));
+    (pkgs ?? []).forEach((pk: any) => addAffected(pk.user_id, timeByPkg.get(pk.id)));
+    (members ?? []).forEach((m: any) => addAffected(m.student_id, timeByPkg.get(m.package_id)));
+  }
 
   const ids = Array.from(byStudent.keys());
   if (ids.length === 0) return [];
@@ -130,57 +147,116 @@ async function enrichStudents(byStudent: Map<string, AffectedStudent>): Promise<
 }
 
 /**
- * Fixed-schedule (recurring) students whose slot falls on that date but who
- * are NOT in the affected list: slot paused (paused_until after the date),
- * that week skipped, or no lesson generated for that date. Students with a
- * live (non-skipped, non-cancelled) lesson that day are excluded — they are
- * the affected ones. Cadence / starts_on / ends_on are honoured.
+ * ALL fixed-schedule students for that date: recurring slots (paused,
+ * skipped week, live lesson, or no lesson generated), claimed priority
+ * spots, shared-package members, joint-lesson attendees. Nobody is
+ * excluded for having a live lesson — callers exclude only students
+ * already emailed about that exact date (email_send_log), and the
+ * confirm-block modal filters out the affected list for that send.
+ * Cadence / starts_on / ends_on are honoured.
  */
 export async function getFixedScheduleStudentsOnDate(
   coachId: string,
   dateStr: string,
 ): Promise<AffectedStudent[]> {
   const weekday = weekdayOfDate(dateStr);
+  const day = (d: any) => (d ? String(d).substring(0, 10) : null);
+  const byStudent = new Map<string, AffectedStudent>();
+  const rank = (r?: string) => (r === 'paused' ? 0 : r === 'skipped' ? 1 : 2);
+  const add = (studentId: any, time: any, reason: AffectedStudent['reason']) => {
+    if (!studentId) return;
+    const prev = byStudent.get(studentId);
+    if (prev && rank(prev.reason) <= rank(reason)) return;
+    byStudent.set(studentId, {
+      student_id: studentId, name: '', email: '',
+      time: String(time || '').slice(0, 5), source: 'recurring', reason,
+    });
+  };
+
+  // Lessons that day (any status): skipped/cancelled/live all prove the
+  // student had that weekday. Live-lesson students are NOT excluded here:
+  // the caller excludes anyone already emailed about this exact date, so
+  // a student whose affected-notice never went out still shows up.
+  const { data: lessons } = await supabase
+    .from('lessons')
+    .select('id, student_id, lesson_time, status, skipped, recurring_slot_id, package_id')
+    .eq('coach_id', coachId)
+    .eq('lesson_date', dateStr);
+  const lessonRows = (lessons ?? []) as any[];
+
+  // 1) Coach-assigned recurring slots on that weekday (incl. a pending
+  //    move that already took effect, legacy coach_id null, and slots
+  //    paused even if is_active was flipped off).
   const { data: slots } = await supabase
     .from('recurring_lesson_slots')
-    .select('id, student_id, weekday, start_time, starts_on, paused_until, ends_on, interval_weeks, interval_anchor')
-    .eq('coach_id', coachId)
-    .eq('weekday', weekday)
-    .eq('is_active', true);
-  const day = (d: any) => (d ? String(d).substring(0, 10) : null);
+    .select('id, student_id, weekday, start_time, starts_on, paused_until, ends_on, interval_weeks, interval_anchor, is_active, package_id, pending_weekday, pending_start_time, pending_effective_date')
+    .or(`coach_id.eq.${coachId},coach_id.is.null`);
   const relevant = ((slots ?? []) as any[]).filter((r) => {
     if (!r.student_id) return false;
+    const pausedUntil = day(r.paused_until);
+    if (!r.is_active && !(pausedUntil && dateStr < pausedUntil)) return false;
+    const pendingEff = day(r.pending_effective_date);
+    const pendingApplies = r.pending_weekday === weekday && pendingEff && dateStr >= pendingEff;
+    if (r.weekday !== weekday && !pendingApplies) return false;
     const starts = day(r.starts_on); if (starts && dateStr < starts) return false;
     const ends = day(r.ends_on); if (ends && dateStr >= ends) return false;
     return isCadenceWeek(dateStr, r.interval_anchor, r.interval_weeks);
   });
-  if (relevant.length === 0) return [];
-
-  const { data: lessons } = await supabase
-    .from('lessons')
-    .select('student_id, lesson_time, status, skipped, recurring_slot_id')
-    .eq('coach_id', coachId)
-    .eq('lesson_date', dateStr);
-
-  const byStudent = new Map<string, AffectedStudent>();
   for (const r of relevant) {
-    const mine = ((lessons ?? []) as any[]).filter(
+    const mine = lessonRows.filter(
       (l) => l.recurring_slot_id === r.id || l.student_id === r.student_id,
     );
-    // Live lesson that day => affected student, not this list.
-    if (mine.some((l) => !l.skipped && l.status !== 'cancelled')) continue;
     const pausedUntil = day(r.paused_until);
     const reason: AffectedStudent['reason'] =
       pausedUntil && dateStr < pausedUntil ? 'paused'
       : mine.some((l) => l.skipped) ? 'skipped'
       : 'fixed';
-    const prev = byStudent.get(r.student_id);
-    if (prev && prev.reason !== 'fixed') continue;
-    byStudent.set(r.student_id, {
-      student_id: r.student_id, name: '', email: '',
-      time: String(r.start_time || '').slice(0, 5),
-      source: 'recurring', reason,
-    });
+    const pendingEff = day(r.pending_effective_date);
+    const time = r.pending_weekday === weekday && pendingEff && dateStr >= pendingEff && r.pending_start_time
+      ? r.pending_start_time : r.start_time;
+    add(r.student_id, time, reason);
   }
+
+  // 2) Claimed priority spots (fixed_schedule_slots) on that weekday —
+  //    a claimed spot is a fixed schedule even without a recurring row.
+  const { data: claimed } = await supabase
+    .from('fixed_schedule_slots')
+    .select('id, student_id, day_of_week, start_time, specific_date')
+    .eq('day_of_week', weekday)
+    .not('student_id', 'is', null)
+    .or(`coach_id.eq.${coachId},coach_id.is.null`);
+  ((claimed ?? []) as any[]).forEach((r) => {
+    const spec = day(r.specific_date);
+    if (spec && spec !== dateStr) return;
+    add(r.student_id, r.start_time, 'fixed');
+  });
+
+  // 3) Shared packages on those slots/lessons: owner + every member.
+  const pkgIds = [...new Set([
+    ...relevant.map((r) => r.package_id),
+    ...lessonRows.map((l) => l.package_id),
+  ].filter(Boolean))];
+  if (pkgIds.length) {
+    const [{ data: pkgs }, { data: members }] = await Promise.all([
+      supabase.from('class_packages').select('id, user_id').in('id', pkgIds),
+      supabase.from('package_members').select('package_id, student_id').in('package_id', pkgIds),
+    ]);
+    const slotByPkg = new Map(relevant.filter((r) => r.package_id).map((r) => [r.package_id, r]));
+    const lessonByPkg = new Map(lessonRows.filter((l) => l.package_id).map((l) => [l.package_id, l]));
+    const timeFor = (pkgId: string) => slotByPkg.get(pkgId)?.start_time ?? lessonByPkg.get(pkgId)?.lesson_time;
+    (pkgs ?? []).forEach((pk: any) => add(pk.user_id, timeFor(pk.id), 'fixed'));
+    (members ?? []).forEach((m: any) => add(m.student_id, timeFor(m.package_id), 'fixed'));
+  }
+
+  // 4) Everyone with a lesson that day + joint-lesson attendees.
+  lessonRows.forEach((l) => add(l.student_id, l.lesson_time, l.skipped ? 'skipped' : 'fixed'));
+  const lessonIds = lessonRows.map((l) => l.id).filter(Boolean);
+  if (lessonIds.length) {
+    const { data: atts } = await supabase.from('lesson_attendees')
+      .select('lesson_id, student_id').in('lesson_id', lessonIds);
+    const timeByLesson = new Map(lessonRows.map((l) => [l.id, l.lesson_time]));
+    (atts ?? []).forEach((a: any) => add(a.student_id, timeByLesson.get(a.lesson_id), 'fixed'));
+  }
+
   return enrichStudents(byStudent);
 }

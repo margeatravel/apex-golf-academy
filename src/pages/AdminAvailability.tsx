@@ -81,6 +81,7 @@ export default function AdminAvailability() {
   // Notify fixed-schedule students about an already-blocked date
   const [fixedNotifyBlock, setFixedNotifyBlock] = useState<any>(null);
   const [fixedNotifyList, setFixedNotifyList] = useState<(AffectedStudent & { date: string })[]>([]);
+  const [fixedNotifySelected, setFixedNotifySelected] = useState<Set<string>>(new Set());
 
 
   const [busy, setBusy] = useState(false);
@@ -375,7 +376,7 @@ export default function AdminAvailability() {
       });
       if (recipients.length > 0) {
         try {
-          const { error: mailErr } = await supabase.functions.invoke('notify-blocked-date', {
+          const { data: mailData, error: mailErr } = await supabase.functions.invoke('notify-blocked-date', {
             body: {
               blockDate: recipients[0].date,
               note: reason || undefined,
@@ -383,7 +384,9 @@ export default function AdminAvailability() {
             },
           });
           if (mailErr) throw mailErr;
-          toast.success(`Aviso enviado a ${recipients.length} alumno${recipients.length > 1 ? 's' : ''}`);
+          const sentCount = mailData?.sent ?? recipients.length;
+          const skippedCount = mailData?.skipped ?? 0;
+          toast.success(`Aviso enviado a ${sentCount} alumno${sentCount === 1 ? '' : 's'}${skippedCount ? ` · ${skippedCount} ya avisado${skippedCount === 1 ? '' : 's'}` : ''}`);
         } catch (mailErr: any) {
           toast.error(mailErr?.message ?? 'No se pudieron enviar los avisos por email');
         }
@@ -398,6 +401,10 @@ export default function AdminAvailability() {
   }
 
 
+  const displayEmail = (s: AffectedStudent) =>
+    s.email && !s.email.endsWith('@placeholder.sc') ? s.email
+    : s.parent_emails?.length ? `Sin correo · Papá/Mamá: ${s.parent_emails.join(', ')}`
+    : 'Sin correo';
   const fixedReasonLabel = (r?: string) =>
     r === 'paused' ? 'En pausa' : r === 'skipped' ? 'Semana saltada' : 'Horario fijo';
 
@@ -417,15 +424,22 @@ export default function AdminAvailability() {
         .order('created_at', { ascending: false })
         .limit(1000);
       if (prior?.length) {
-        const done = new Set<string>();
+        // Exclude only a student already emailed about THIS date: by
+        // student_id (new log rows) or by their OWN email (old log rows
+        // have no student_id). A parent email in the log must not exclude
+        // a sibling who shares that parent inbox.
+        const doneIds = new Set<string>();
+        const doneEmails = new Set<string>();
         for (const row of prior as any[]) {
           if (row.metadata?.blockDate !== block.block_date) continue;
-          if (row.metadata?.student_id) done.add(`id:${row.metadata.student_id}`);
-          String(row.recipient_email || '').split(',').forEach((e: string) => done.add(e.trim().toLowerCase()));
+          if (row.metadata?.student_id) doneIds.add(String(row.metadata.student_id));
+          else String(row.recipient_email || '').split(',').forEach((e: string) => doneEmails.add(e.trim().toLowerCase()));
         }
-        list = list.filter((s) => !done.has(`id:${s.student_id}`) && !done.has((s.email || '').toLowerCase()));
+        list = list.filter((s) => !doneIds.has(s.student_id)
+          && !(s.email && !s.email.endsWith('@placeholder.sc') && doneEmails.has(s.email.toLowerCase())));
       }
       setFixedNotifyList(list);
+      setFixedNotifySelected(new Set(list.map((s) => s.student_id)));
       setFixedNotifyBlock(block);
     } catch (e: any) {
       toast.error(e?.message ?? 'Could not load fixed-schedule students');
@@ -435,22 +449,24 @@ export default function AdminAvailability() {
   }
 
   async function sendFixedNotify() {
-    if (!fixedNotifyBlock || fixedNotifyList.length === 0) return;
+    const chosen = fixedNotifyList.filter((s) => fixedNotifySelected.has(s.student_id));
+    if (!fixedNotifyBlock || chosen.length === 0) return;
     setBusy(true);
     try {
       const { data, error } = await supabase.functions.invoke('notify-blocked-date', {
         body: {
           blockDate: fixedNotifyBlock.block_date,
           note: fixedNotifyBlock.reason || undefined,
-          recipients: fixedNotifyList.map((s) => ({ student_id: s.student_id, email: s.email, name: s.name, time: s.time, date: s.date })),
+          recipients: chosen.map((s) => ({ student_id: s.student_id, email: s.email, name: s.name, time: s.time, date: s.date })),
         },
       });
       if (error) throw error;
-      const sent = data?.sent ?? fixedNotifyList.length;
+      const sent = data?.sent ?? chosen.length;
       const skipped = data?.skipped ?? 0;
       toast.success(`Aviso enviado a ${sent} alumno${sent === 1 ? '' : 's'} de horario fijo${skipped ? ` · ${skipped} ya avisado${skipped === 1 ? '' : 's'}` : ''}`);
       setFixedNotifyBlock(null);
       setFixedNotifyList([]);
+      setFixedNotifySelected(new Set());
     } catch (e: any) {
       toast.error(e?.message ?? 'No se pudieron enviar los avisos por email');
     } finally {
@@ -844,14 +860,14 @@ export default function AdminAvailability() {
           {fixedStudents.length > 0 && (
             <>
               <p className="text-ivory/60 text-sm pt-1">
-                {fixedStudents.length} alumno{fixedStudents.length > 1 ? 's' : ''} con horario fijo ese día en pausa o semana saltada (sin clase):
+                {fixedStudents.length} alumno{fixedStudents.length > 1 ? 's' : ''} con horario fijo ese día (pausa, semana saltada o sin clase generada):
               </p>
               <div className="space-y-2 max-h-40 overflow-y-auto py-1">
                 {fixedStudents.map((s) => (
                   <div key={`fixed-${s.date}-${s.student_id}`} className="flex items-center justify-between rounded-lg bg-white/5 border border-white/10 px-3 py-2">
                     <div className="min-w-0">
                       <p className="text-ivory text-sm truncate">{s.name}</p>
-                      <p className="text-ivory/50 text-xs truncate">{s.email || 'Sin email'} · {fixedReasonLabel(s.reason)}</p>
+                      <p className="text-ivory/50 text-xs truncate">{displayEmail(s)} · {fixedReasonLabel(s.reason)}</p>
                     </div>
                     <span className="text-ivory/70 text-xs shrink-0">{formatTime12(s.time)}</span>
                   </div>
@@ -859,7 +875,7 @@ export default function AdminAvailability() {
               </div>
               <label className="flex items-center gap-3 rounded-lg bg-white/5 border border-white/10 px-3 py-2 cursor-pointer">
                 <Checkbox checked={notifyFixedStudents} onCheckedChange={(v) => setNotifyFixedStudents(!!v)} />
-                <span className="text-ivory text-sm">Enviar también a los de horario fijo en pausa/semana saltada</span>
+                <span className="text-ivory text-sm">Enviar también a todos los de horario fijo ese día</span>
               </label>
             </>
           )}
@@ -883,28 +899,36 @@ export default function AdminAvailability() {
             </DialogTitle>
             <DialogDescription className="text-ivory/60">
               {fixedNotifyList.length === 0
-                ? 'No hay alumnos con horario fijo en pausa o semana saltada ese día.'
-                : `${fixedNotifyList.length} alumno${fixedNotifyList.length > 1 ? 's' : ''} con horario fijo ese día en pausa o semana saltada. Se les envía el aviso de que no hay clases ese día; a quien ya se le avisó no se le repite.`}
+                ? 'No hay alumnos con horario fijo ese día sin avisar.'
+                : `${fixedNotifyList.length} alumno${fixedNotifyList.length > 1 ? 's' : ''} con horario fijo ese día (incluye pausa, semana saltada y clase ese día). Elige a quién enviar; a quien ya se le avisó de esta fecha no sale en la lista.`}
             </DialogDescription>
           </DialogHeader>
           {fixedNotifyList.length > 0 && (
             <div className="space-y-2 max-h-56 overflow-y-auto py-1">
               {fixedNotifyList.map((s) => (
-                <div key={`fn-${s.date}-${s.student_id}`} className="flex items-center justify-between rounded-lg bg-white/5 border border-white/10 px-3 py-2">
-                  <div className="min-w-0">
+                <label key={`fn-${s.date}-${s.student_id}`} className="flex items-center gap-3 rounded-lg bg-white/5 border border-white/10 px-3 py-2 cursor-pointer">
+                  <Checkbox
+                    checked={fixedNotifySelected.has(s.student_id)}
+                    onCheckedChange={(v) => setFixedNotifySelected((prev) => {
+                      const next = new Set(prev);
+                      if (v) next.add(s.student_id); else next.delete(s.student_id);
+                      return next;
+                    })}
+                  />
+                  <div className="min-w-0 flex-1">
                     <p className="text-ivory text-sm truncate">{s.name}</p>
-                    <p className="text-ivory/50 text-xs truncate">{s.email || 'Sin email'} · {fixedReasonLabel(s.reason)}</p>
+                    <p className="text-ivory/50 text-xs truncate">{displayEmail(s)} · {fixedReasonLabel(s.reason)}</p>
                   </div>
                   <span className="text-ivory/70 text-xs shrink-0">{formatTime12(s.time)}</span>
-                </div>
+                </label>
               ))}
             </div>
           )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => { setFixedNotifyBlock(null); setFixedNotifyList([]); }} disabled={busy}>Cancelar</Button>
-            <Button onClick={sendFixedNotify} disabled={busy || fixedNotifyList.length === 0} className="btn-green">
+            <Button onClick={sendFixedNotify} disabled={busy || fixedNotifySelected.size === 0} className="btn-green">
               {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-              Enviar aviso por email
+              Enviar aviso por email{fixedNotifySelected.size ? ` (${fixedNotifySelected.size})` : ''}
             </Button>
           </DialogFooter>
         </DialogContent>
