@@ -405,8 +405,26 @@ export default function AdminAvailability() {
     if (!coachId) return;
     setBusy(true);
     try {
-      const list = (await getFixedScheduleStudentsOnDate(coachId, block.block_date))
+      let list = (await getFixedScheduleStudentsOnDate(coachId, block.block_date))
         .map((s) => ({ ...s, date: block.block_date }));
+      // Exclude anyone already emailed about this date (e.g. the affected
+      // students whose lessons were cancelled by the block).
+      const { data: prior } = await supabase
+        .from('email_send_log' as any)
+        .select('recipient_email, metadata')
+        .eq('template_name', 'blocked_date_notice')
+        .eq('status', 'sent')
+        .order('created_at', { ascending: false })
+        .limit(1000);
+      if (prior?.length) {
+        const done = new Set<string>();
+        for (const row of prior as any[]) {
+          if (row.metadata?.blockDate !== block.block_date) continue;
+          if (row.metadata?.student_id) done.add(`id:${row.metadata.student_id}`);
+          String(row.recipient_email || '').split(',').forEach((e: string) => done.add(e.trim().toLowerCase()));
+        }
+        list = list.filter((s) => !done.has(`id:${s.student_id}`) && !done.has((s.email || '').toLowerCase()));
+      }
       setFixedNotifyList(list);
       setFixedNotifyBlock(block);
     } catch (e: any) {
