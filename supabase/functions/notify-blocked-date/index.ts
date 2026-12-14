@@ -189,7 +189,32 @@ serve(async (req) => {
     const cleanNote = typeof note === "string" ? note.trim().slice(0, 1000) : "";
 
     let sent = 0;
+    let skipped = 0;
     const failures: string[] = [];
+
+    // Never email the same student twice about the same blocked date
+    // (e.g. affected first, fixed-schedule notice later, or a double tap).
+    const alreadySent = new Set<string>();
+    {
+      const { data: prior } = await admin
+        .from("email_send_log")
+        .select("recipient_email, metadata")
+        .eq("template_name", "blocked_date_notice")
+        .eq("status", "sent")
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      for (const row of prior ?? []) {
+        const d = (row as any).metadata?.blockDate;
+        if (!d) continue;
+        const sid = (row as any).metadata?.student_id;
+        if (sid) alreadySent.add(`${d}|id:${sid}`);
+        for (const e of String((row as any).recipient_email || "").split(",")) {
+          const email = e.trim().toLowerCase();
+          if (email) alreadySent.add(`${d}|${email}`);
+        }
+      }
+    }
+    const seenThisRequest = new Set<string>();
 
     // Parents (family_links) also receive the notice for their children.
     const studentIds = [...new Set(list.map((r) => r.student_id).filter(Boolean))] as string[];
@@ -213,6 +238,12 @@ serve(async (req) => {
         .filter((e, i, a) => typeof e === "string" && e.includes("@") && !e.endsWith("@placeholder.sc") && a.indexOf(e) === i);
       if (to.length === 0) continue;
       const rDate = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : blockDate;
+      const dedupeKeys = [
+        ...(r.student_id ? [`${rDate}|id:${r.student_id}`] : []),
+        ...to.map((e) => `${rDate}|${e.toLowerCase()}`),
+      ];
+      if (dedupeKeys.some((k) => alreadySent.has(k) || seenThisRequest.has(k))) { skipped++; continue; }
+      dedupeKeys.forEach((k) => seenThisRequest.add(k));
       const dateLabel = fmtDateEs(rDate);
       const subject = `Cambio en tu clase — ${dateLabel}`;
       const html = buildHtml(r.name?.trim() || "alumno", dateLabel, fmtTime12(r.time), cleanNote || undefined);
@@ -230,7 +261,7 @@ serve(async (req) => {
           template_name: "blocked_date_notice",
           recipient_email: to.join(", "),
           status: "sent",
-          metadata: { subject, blockDate, time: r.time ?? null },
+          metadata: { subject, blockDate: rDate, student_id: r.student_id ?? null, time: r.time ?? null },
         });
       } catch (e) {
         console.error("notify-blocked-date send failed", r.email, e);
@@ -241,12 +272,12 @@ serve(async (req) => {
           recipient_email: r.email,
           status: "failed",
           error_message: (e as Error)?.message ?? "unknown",
-          metadata: { subject, blockDate },
+          metadata: { subject, blockDate: rDate, student_id: r.student_id ?? null },
         });
       }
     }
 
-    return new Response(JSON.stringify({ sent, failed: failures.length, failures }), {
+    return new Response(JSON.stringify({ sent, skipped, failed: failures.length, failures }), {
       status: failures.length && sent === 0 ? 500 : 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

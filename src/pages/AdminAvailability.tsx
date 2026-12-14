@@ -25,6 +25,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   getAffectedStudentsOnDate,
+  getFixedScheduleStudentsOnDate,
   formatSpanishDate,
   formatTime12,
   type AffectedStudent,
@@ -74,7 +75,12 @@ export default function AdminAvailability() {
   // Affected-students confirmation (all-day blocks)
   const [confirmBlockOpen, setConfirmBlockOpen] = useState(false);
   const [affectedStudents, setAffectedStudents] = useState<(AffectedStudent & { date: string })[]>([]);
+  const [fixedStudents, setFixedStudents] = useState<(AffectedStudent & { date: string })[]>([]);
   const [notifyStudents, setNotifyStudents] = useState(true);
+  const [notifyFixedStudents, setNotifyFixedStudents] = useState(false);
+  // Notify fixed-schedule students about an already-blocked date
+  const [fixedNotifyBlock, setFixedNotifyBlock] = useState<any>(null);
+  const [fixedNotifyList, setFixedNotifyList] = useState<(AffectedStudent & { date: string })[]>([]);
 
 
   const [busy, setBusy] = useState(false);
@@ -283,8 +289,16 @@ export default function AdminAvailability() {
         ),
       );
       const affected = lists.flat();
+      const fixedLists = await Promise.all(
+        dates.map(async (d) =>
+          (await getFixedScheduleStudentsOnDate(coachId, d)).map((s) => ({ ...s, date: d })),
+        ),
+      );
+      const affectedKeys = new Set(affected.map((s) => `${s.date}|${s.student_id}`));
       setAffectedStudents(affected);
+      setFixedStudents(fixedLists.flat().filter((s) => !affectedKeys.has(`${s.date}|${s.student_id}`)));
       setNotifyStudents(affected.length > 0);
+      setNotifyFixedStudents(false);
       setConfirmBlockOpen(true);
     } catch (e: any) {
       toast.error(e?.message ?? 'Could not load affected students');
@@ -294,7 +308,7 @@ export default function AdminAvailability() {
   }
 
   // Step 2: save the blocks (always) and optionally email affected students.
-  async function performBlock(notify: boolean) {
+  async function performBlock(notify: boolean, notifyFixed = false) {
     const dates = selectedDates();
     const reason = blockReason.trim();
     setBusy(true);
@@ -347,9 +361,19 @@ export default function AdminAvailability() {
         qc.invalidateQueries({ queryKey: ['master-calendar-month'] });
       }
 
-      // Notify affected students — failures never revert the block.
-      const recipients = affectedStudents;
-      if (notify && recipients.length > 0) {
+      // Notify affected students (and, only if chosen, fixed-schedule
+      // students in pause/skipped week) — failures never revert the block.
+      const seenRecipient = new Set<string>();
+      const recipients = [
+        ...(notify ? affectedStudents : []),
+        ...(notifyFixed ? fixedStudents : []),
+      ].filter((s) => {
+        const k = `${s.date}|${s.student_id}`;
+        if (seenRecipient.has(k)) return false;
+        seenRecipient.add(k);
+        return true;
+      });
+      if (recipients.length > 0) {
         try {
           const { error: mailErr } = await supabase.functions.invoke('notify-blocked-date', {
             body: {
@@ -365,6 +389,7 @@ export default function AdminAvailability() {
         }
       }
       setAffectedStudents([]);
+      setFixedStudents([]);
     } catch (e: any) {
       toast.error(e?.message ?? 'Failed');
     } finally {
@@ -372,6 +397,48 @@ export default function AdminAvailability() {
     }
   }
 
+
+  const fixedReasonLabel = (r?: string) =>
+    r === 'paused' ? 'En pausa' : r === 'skipped' ? 'Semana saltada' : 'Horario fijo';
+
+  async function openFixedNotify(block: any) {
+    if (!coachId) return;
+    setBusy(true);
+    try {
+      const list = (await getFixedScheduleStudentsOnDate(coachId, block.block_date))
+        .map((s) => ({ ...s, date: block.block_date }));
+      setFixedNotifyList(list);
+      setFixedNotifyBlock(block);
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Could not load fixed-schedule students');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendFixedNotify() {
+    if (!fixedNotifyBlock || fixedNotifyList.length === 0) return;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('notify-blocked-date', {
+        body: {
+          blockDate: fixedNotifyBlock.block_date,
+          note: fixedNotifyBlock.reason || undefined,
+          recipients: fixedNotifyList.map((s) => ({ student_id: s.student_id, email: s.email, name: s.name, time: s.time, date: s.date })),
+        },
+      });
+      if (error) throw error;
+      const sent = data?.sent ?? fixedNotifyList.length;
+      const skipped = data?.skipped ?? 0;
+      toast.success(`Aviso enviado a ${sent} alumno${sent === 1 ? '' : 's'} de horario fijo${skipped ? ` · ${skipped} ya avisado${skipped === 1 ? '' : 's'}` : ''}`);
+      setFixedNotifyBlock(null);
+      setFixedNotifyList([]);
+    } catch (e: any) {
+      toast.error(e?.message ?? 'No se pudieron enviar los avisos por email');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function deleteBlock() {
     if (!pendingDeleteBlock) return;
@@ -510,6 +577,11 @@ export default function AdminAvailability() {
                     </p>
                     {b.reason && <p className="text-ivory/50 text-xs mt-0.5">{b.reason}</p>}
                   </div>
+                  {!b.start_time && (
+                    <Button variant="outline" size="sm" onClick={() => openFixedNotify(b)} disabled={busy}>
+                      Avisar horario fijo
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -747,15 +819,74 @@ export default function AdminAvailability() {
           {affectedStudents.length > 0 && (
             <label className="flex items-center gap-3 rounded-lg bg-white/5 border border-white/10 px-3 py-2 cursor-pointer">
               <Checkbox checked={notifyStudents} onCheckedChange={(v) => setNotifyStudents(!!v)} />
-              <span className="text-ivory text-sm">Enviar aviso por email</span>
+              <span className="text-ivory text-sm">Enviar aviso por email a los afectados</span>
             </label>
+          )}
+
+          {fixedStudents.length > 0 && (
+            <>
+              <p className="text-ivory/60 text-sm pt-1">
+                {fixedStudents.length} alumno{fixedStudents.length > 1 ? 's' : ''} con horario fijo ese día en pausa o semana saltada (sin clase):
+              </p>
+              <div className="space-y-2 max-h-40 overflow-y-auto py-1">
+                {fixedStudents.map((s) => (
+                  <div key={`fixed-${s.date}-${s.student_id}`} className="flex items-center justify-between rounded-lg bg-white/5 border border-white/10 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-ivory text-sm truncate">{s.name}</p>
+                      <p className="text-ivory/50 text-xs truncate">{s.email || 'Sin email'} · {fixedReasonLabel(s.reason)}</p>
+                    </div>
+                    <span className="text-ivory/70 text-xs shrink-0">{formatTime12(s.time)}</span>
+                  </div>
+                ))}
+              </div>
+              <label className="flex items-center gap-3 rounded-lg bg-white/5 border border-white/10 px-3 py-2 cursor-pointer">
+                <Checkbox checked={notifyFixedStudents} onCheckedChange={(v) => setNotifyFixedStudents(!!v)} />
+                <span className="text-ivory text-sm">Enviar también a los de horario fijo en pausa/semana saltada</span>
+              </label>
+            </>
           )}
 
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirmBlockOpen(false)} disabled={busy}>Cancelar</Button>
-            <Button onClick={() => performBlock(notifyStudents)} disabled={busy} className="btn-green">
+            <Button onClick={() => performBlock(notifyStudents, notifyFixedStudents)} disabled={busy} className="btn-green">
               {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Confirmar bloqueo
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Notify fixed-schedule students about an already-blocked date */}
+      <Dialog open={!!fixedNotifyBlock} onOpenChange={(o) => { if (!o && !busy) { setFixedNotifyBlock(null); setFixedNotifyList([]); } }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-ivory font-heading">
+              Avisar horario fijo{fixedNotifyBlock ? ` — ${formatSpanishDate(fixedNotifyBlock.block_date)}` : ''}
+            </DialogTitle>
+            <DialogDescription className="text-ivory/60">
+              {fixedNotifyList.length === 0
+                ? 'No hay alumnos con horario fijo en pausa o semana saltada ese día.'
+                : `${fixedNotifyList.length} alumno${fixedNotifyList.length > 1 ? 's' : ''} con horario fijo ese día en pausa o semana saltada. Se les envía el aviso de que no hay clases ese día; a quien ya se le avisó no se le repite.`}
+            </DialogDescription>
+          </DialogHeader>
+          {fixedNotifyList.length > 0 && (
+            <div className="space-y-2 max-h-56 overflow-y-auto py-1">
+              {fixedNotifyList.map((s) => (
+                <div key={`fn-${s.date}-${s.student_id}`} className="flex items-center justify-between rounded-lg bg-white/5 border border-white/10 px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="text-ivory text-sm truncate">{s.name}</p>
+                    <p className="text-ivory/50 text-xs truncate">{s.email || 'Sin email'} · {fixedReasonLabel(s.reason)}</p>
+                  </div>
+                  <span className="text-ivory/70 text-xs shrink-0">{formatTime12(s.time)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => { setFixedNotifyBlock(null); setFixedNotifyList([]); }} disabled={busy}>Cancelar</Button>
+            <Button onClick={sendFixedNotify} disabled={busy || fixedNotifyList.length === 0} className="btn-green">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+              Enviar aviso por email
             </Button>
           </DialogFooter>
         </DialogContent>
