@@ -31,11 +31,14 @@ function addDays(iso: string, n: number): string {
 }
 
 function fmtShort(iso: string, timeStr: string): string {
-  const t = (timeStr || "").slice(0, 5);
-  const d = new Date(`${iso}T${t.length === 5 ? t + ":00" : t}-05:00`);
-  const day = new Intl.DateTimeFormat("es-MX", { timeZone: "America/Cancun", weekday: "short", day: "numeric" }).format(d);
-  const time = new Intl.DateTimeFormat("en-US", { timeZone: "America/Cancun", hour: "numeric", minute: "2-digit", hour12: true }).format(d);
-  return `${day} ${time}`;
+  // lesson_time is Cancun wall-clock time: render directly, never convert.
+  const [y, m, dd] = iso.slice(0, 10).split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1, dd, 12));
+  const day = new Intl.DateTimeFormat("es-MX", { timeZone: "UTC", weekday: "short", day: "numeric" }).format(d);
+  const [hh, mm] = (timeStr || "12:00").slice(0, 5).split(":").map(Number);
+  const ampm = hh >= 12 ? "PM" : "AM";
+  const h12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${day} ${h12}:${String(mm).padStart(2, "0")} ${ampm}`;
 }
 
 serve(async (req: Request): Promise<Response> => {

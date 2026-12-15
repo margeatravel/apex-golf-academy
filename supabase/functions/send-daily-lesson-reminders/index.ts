@@ -101,17 +101,18 @@ const cardRow = (label: string, value: string) => `
   </table>`;
 
 function fmtLessonDateTime(dateStr: string, timeStr: string) {
-  const t = timeStr && timeStr.length >= 5 ? timeStr : "12:00";
-  const iso = `${dateStr}T${t.length === 5 ? t + ":00" : t}-05:00`;
-  const d = new Date(iso);
+  // lesson_time is Cancun wall-clock time: render directly, never convert
+  // (a CDMX conversion turned 11:00 AM into 10:00 AM in the reminder).
+  const [y, m, dd] = dateStr.slice(0, 10).split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1, dd, 12));
   const date = new Intl.DateTimeFormat("es-MX", {
-    timeZone: "America/Cancun",
+    timeZone: "UTC",
     weekday: "long", month: "long", day: "numeric", year: "numeric",
   }).format(d);
-  const time = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Cancun",
-    hour: "numeric", minute: "2-digit", hour12: true,
-  }).format(d);
+  const [hh, mm] = (timeStr || "12:00").slice(0, 5).split(":").map(Number);
+  const ampm = hh >= 12 ? "PM" : "AM";
+  const h12 = hh % 12 === 0 ? 12 : hh % 12;
+  const time = `${h12}:${String(mm).padStart(2, "0")} ${ampm}`;
   return { date, time };
 }
 

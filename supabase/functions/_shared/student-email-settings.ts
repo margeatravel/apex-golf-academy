@@ -327,20 +327,22 @@ export function formatLessonType(lang: Lang, type?: string | null): string {
 
 export function formatLessonDate(lang: Lang, dateStr?: string, timeStr?: string) {
   if (!dateStr) return { date: "", time: "" };
-  const tStr = timeStr && timeStr.length >= 5 ? timeStr : "12:00";
-  const iso = `${dateStr}T${tStr.length === 5 ? tStr + ":00" : tStr}-05:00`;
-  const d = new Date(iso);
+  // lesson_time is Cancun wall-clock time. Render it directly: converting
+  // through a Date/timeZone shifted 11:00 AM Cancun to 10:00 AM (CDMX).
+  const [y, m, dd] = dateStr.slice(0, 10).split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1, dd, 12));
   const dateLocale = lang === "es" ? "es-MX" : "en-US";
   const date = new Intl.DateTimeFormat(dateLocale, {
-    timeZone: "America/Cancun",
+    timeZone: "UTC",
     weekday: "long", month: "long", day: "numeric", year: "numeric",
   }).format(d);
-  const time = timeStr
-    ? new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/Cancun",
-        hour: "numeric", minute: "2-digit", hour12: true,
-      }).format(d)
-    : "";
+  let time = "";
+  if (timeStr && timeStr.length >= 5) {
+    const [hh, mm] = timeStr.slice(0, 5).split(":").map(Number);
+    const ampm = hh >= 12 ? "PM" : "AM";
+    const h12 = hh % 12 === 0 ? 12 : hh % 12;
+    time = `${h12}:${String(mm).padStart(2, "0")} ${ampm}`;
+  }
   return { date, time };
 }
 

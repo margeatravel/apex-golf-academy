@@ -314,19 +314,20 @@ const prioritySpotEmail = (lang: Lang, name: string, day: string, time: string) 
 
 function fmtLessonDateTime(lang: Lang, dateStr?: string, timeStr?: string) {
   if (!dateStr) return { date: "", time: "" };
-  const t = timeStr && timeStr.length >= 5 ? timeStr : "12:00";
-  const iso = `${dateStr}T${t.length === 5 ? t + ":00" : t}-05:00`;
-  const d = new Date(iso);
+  // lesson_time is Cancun wall-clock time: render directly, never convert.
+  const [y, m, dd] = dateStr.slice(0, 10).split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1, dd, 12));
   const date = new Intl.DateTimeFormat(lang === "es" ? "es-MX" : "en-US", {
-    timeZone: "America/Cancun",
+    timeZone: "UTC",
     weekday: "long", month: "long", day: "numeric", year: "numeric",
   }).format(d);
-  const time = timeStr
-    ? new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/Cancun",
-        hour: "numeric", minute: "2-digit", hour12: true,
-      }).format(d)
-    : "";
+  let time = "";
+  if (timeStr && timeStr.length >= 5) {
+    const [hh, mm] = timeStr.slice(0, 5).split(":").map(Number);
+    const ampm = hh >= 12 ? "PM" : "AM";
+    const h12 = hh % 12 === 0 ? 12 : hh % 12;
+    time = `${h12}:${String(mm).padStart(2, "0")} ${ampm}`;
+  }
   return { date, time };
 }
 
