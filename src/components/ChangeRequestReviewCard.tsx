@@ -11,6 +11,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Check, Loader2, RefreshCw, X } from 'lucide-react';
 import { fmtSlotTime } from '@/components/FixedScheduleCalendar';
 import { findRecurringMoveConflicts } from '@/lib/pendingRecurringMove';
+import { fetchLinkablePackages, isLinkable, pickFifoLinkable } from '@/lib/recurringSlotPackages';
+import { getCancunToday } from '@/lib/cancunDate';
 import {
   distinctScheduleCount,
   isPriorityPlan,
@@ -36,7 +38,10 @@ import {
  *    (the approve button is blocked while one is pending);
  *  - 'change' frees the old fixed spot (or schedules a pending move on the
  *    coach-assigned recurring slot, effective next week) and regenerates
- *    lessons; 'add_second' only claims the new slot, within the plan limit;
+ *    lessons; 'add_second' claims the new slot AND creates the recurring
+ *    slot + generated lessons (package-linked) before it may be marked
+ *    approved — if any of that fails, everything is rolled back, the
+ *    request stays pending and the coach sees the error;
  *  - the other pending requests for the same target are auto-denied and
  *    their students are notified, as is the approved student.
  */
@@ -248,32 +253,42 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
     setBusyId(req.id);
     try {
       // 1. Fresh read: still pending, target still open.
-      const { data: fresh } = await supabase
+      const { data: fresh, error: freshError } = await supabase
         .from('recurring_slot_change_requests')
         .select('*')
         .eq('id', req.id)
         .single();
+      if (freshError) throw freshError;
       if (!fresh || (fresh as any).status !== 'pending') {
         throw new Error(t('rcAlreadyReviewed'));
       }
       const targetSlotId = (fresh as any).target_slot_id as string;
-      const { data: target } = await supabase
+      const { data: target, error: targetError } = await supabase
         .from('fixed_schedule_slots')
-        .select('id, is_available, student_id')
+        .select('id, is_available, student_id, day_of_week, start_time, duration_minutes, lesson_type, coach_id')
         .eq('id', targetSlotId)
         .single();
+      if (targetError) throw targetError;
       if (!target || !(target as any).is_available || (target as any).student_id) {
         throw new Error(t('rcSlotTaken'));
       }
+      // The target row is the source of truth for day/time/duration — not
+      // the request's denormalized copy.
+      const targetWeekday = Number((target as any).day_of_week);
+      const targetStartTime = String((target as any).start_time).slice(0, 5);
+      const targetDuration = Number((target as any).duration_minutes ?? 60);
+      const targetLessonType = (target as any).lesson_type ?? null;
+      const isAddSecond = (fresh as any).request_type === 'add_second';
 
       // 2. Conflict priority: a pending Scratch/Pro/Apex request for the same
       //    slot beats this one when this student is not a priority plan.
-      const { data: others } = await supabase
+      const { data: others, error: othersError } = await supabase
         .from('recurring_slot_change_requests')
         .select('id, student_id, plan_at_request, created_at')
         .eq('target_slot_id', targetSlotId)
         .eq('status', 'pending')
         .neq('id', req.id);
+      if (othersError) throw othersError;
       const otherRows = (others ?? []) as any[];
       if (
         otherRows.some(
@@ -284,7 +299,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
       }
 
       // 3. Plan limit (only 'add_second' grows the count; a 'change' swaps).
-      if ((fresh as any).request_type === 'add_second') {
+      if (isAddSecond) {
         const count = await countDistinctSchedules((fresh as any).student_id);
         if (count >= maxRecurringSlotsForPlan((fresh as any).plan_at_request)) {
           throw new Error(t('rcLimitReached'));
@@ -298,36 +313,93 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
           (fresh as any).current_slot_kind === 'recurring'
             ? ((fresh as any).current_slot_id as string)
             : 'new-change-request',
-        weekday: Number((fresh as any).target_weekday),
-        startTime: String((fresh as any).target_start_time).slice(0, 5),
-        durationMinutes: Number((fresh as any).target_duration_minutes ?? 60),
-        lessonType: (fresh as any).target_lesson_type ?? null,
-        coachId: coachId ?? user.id,
-        effectiveDate: nextOccurrenceOfWeekday(Number((fresh as any).target_weekday)),
+        weekday: targetWeekday,
+        startTime: targetStartTime,
+        durationMinutes: targetDuration,
+        lessonType: targetLessonType,
+        coachId: (target as any).coach_id ?? coachId ?? user.id,
+        effectiveDate: nextOccurrenceOfWeekday(targetWeekday),
       });
       if (clashes.length > 0) {
         throw new Error(`${t('rcConflictWith')} ${clashes.join(', ')}`);
       }
-      const { data: claimedSameDay } = await supabase
+      const { data: claimedSameDay, error: claimedSameDayError } = await supabase
         .from('fixed_schedule_slots')
         .select('id, start_time, duration_minutes, student_id')
-        .eq('day_of_week', Number((fresh as any).target_weekday))
+        .eq('day_of_week', targetWeekday)
         .eq('is_available', false)
         .not('student_id', 'is', null);
+      if (claimedSameDayError) throw claimedSameDayError;
       const fixedClash = ((claimedSameDay ?? []) as any[]).some(
         (s) =>
           s.student_id !== (fresh as any).student_id &&
           timeRangesOverlap(
-            String((fresh as any).target_start_time).slice(0, 5),
-            Number((fresh as any).target_duration_minutes ?? 60),
+            targetStartTime,
+            targetDuration,
             String(s.start_time).slice(0, 5),
             Number(s.duration_minutes ?? 60),
           ),
       );
       if (fixedClash) throw new Error(t('rcConflictWith'));
 
-      // 5. Claim the new slot FIRST (conditional — fails if someone took it
-      //    in the meantime, leaving everything else untouched).
+      const effectiveDate = nextOccurrenceOfWeekday(targetWeekday);
+
+      // 5. 'add_second' pre-flight (BEFORE claiming anything): approving
+      //    must create a real recurring slot + lessons, which needs a
+      //    package to draw from (or an existing intentional no-package
+      //    schedule to mirror). Without one, fail visibly here — the
+      //    request stays pending and the spot stays open.
+      let addSecondPlan: {
+        existingRecurringId: string | null;
+        packageId: string | null;
+        noPackageIntentional: boolean;
+      } | null = null;
+      if (isAddSecond) {
+        const studentId = (fresh as any).student_id as string;
+        const { data: myRecurring, error: myRecurringError } = await supabase
+          .from('recurring_lesson_slots')
+          .select('id, weekday, start_time, package_id, no_package_intentional, created_at')
+          .eq('student_id', studentId)
+          .eq('is_active', true)
+          .order('created_at', { ascending: true });
+        if (myRecurringError) throw myRecurringError;
+        const mine = (myRecurring ?? []) as any[];
+        // Idempotency: a previous partial attempt may already have created
+        // the recurring slot for this exact weekday/time — reuse it instead
+        // of creating a duplicate.
+        const existing = mine.find(
+          (r) =>
+            Number(r.weekday) === targetWeekday &&
+            String(r.start_time).slice(0, 5) === targetStartTime,
+        );
+        const linkable = await fetchLinkablePackages(studentId);
+        const inheritedPackageId =
+          existing?.package_id ??
+          mine.find((r) => r.package_id)?.package_id ??
+          null;
+        const inheritedLinkable = inheritedPackageId
+          ? linkable.find((pkg) => pkg.id === inheritedPackageId && isLinkable(pkg))
+          : undefined;
+        const fifo = pickFifoLinkable(linkable);
+        const packageId = inheritedLinkable?.id ?? fifo?.id ?? null;
+        const noPackageIntentional =
+          !packageId &&
+          (existing?.no_package_intentional === true ||
+            mine.some((r) => r.no_package_intentional === true && !r.package_id));
+        if (!packageId && !noPackageIntentional) {
+          throw new Error(
+            'No se aprobó: el alumno no tiene un paquete activo con clases restantes para este segundo horario. Asigna un paquete primero; la solicitud sigue pendiente y el horario sigue abierto.',
+          );
+        }
+        addSecondPlan = {
+          existingRecurringId: existing?.id ?? null,
+          packageId,
+          noPackageIntentional,
+        };
+      }
+
+      // 6. Claim the new slot (conditional — fails if someone took it in
+      //    the meantime, leaving everything else untouched).
       const { data: claimed, error: claimErr } = await supabase
         .from('fixed_schedule_slots')
         .update({
@@ -342,82 +414,195 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
         .select('id');
       if (claimErr || !claimed?.length) throw new Error(t('rcClaimFailed'));
 
-      const effectiveDate = nextOccurrenceOfWeekday(Number((fresh as any).target_weekday));
-
-      // 6. Apply the change.
-      if ((fresh as any).request_type === 'change') {
-        if ((fresh as any).current_slot_kind === 'fixed' && (fresh as any).current_slot_id) {
-          // Free the old fixed spot…
+      // Rollback for 'add_second': undo the claim (and a recurring slot
+      // created by THIS attempt, with its generated lessons) so a failure
+      // never leaves a claimed spot without schedule, nor an approved
+      // request without lessons. The request itself is never touched here,
+      // so it stays pending for a retry.
+      let createdRecurringId: string | null = null;
+      const rollbackAddSecond = async () => {
+        if (createdRecurringId) {
           await supabase
-            .from('fixed_schedule_slots')
-            .update({
-              student_id: null,
-              is_available: true,
-              claimed_at: null,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', (fresh as any).current_slot_id);
-          // …and move the coach-assigned recurring slot that mirrors the old
-          // time, if the student has one (pending move, effective next week).
-          if (req.currentWeekday != null && req.currentStartTime) {
-            const { data: mirror } = await supabase
-              .from('recurring_lesson_slots')
-              .select('id')
-              .eq('student_id', (fresh as any).student_id)
-              .eq('is_active', true)
-              .eq('weekday', req.currentWeekday)
-              .eq('start_time', `${req.currentStartTime}:00`);
-            for (const m of (mirror ?? []) as any[]) {
-              await supabase
-                .from('recurring_lesson_slots')
-                .update({
-                  pending_weekday: Number((fresh as any).target_weekday),
-                  pending_start_time: String((fresh as any).target_start_time).slice(0, 8),
-                  pending_effective_date: effectiveDate,
-                  pending_duration_minutes: Number((fresh as any).target_duration_minutes ?? 60),
-                  pending_lesson_type: (fresh as any).target_lesson_type ?? null,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq('id', m.id);
-            }
-          }
-        } else if ((fresh as any).current_slot_kind === 'recurring' && (fresh as any).current_slot_id) {
-          // Schedule the move on the coach-assigned slot (pending move,
-          // effective next week) — the coach's own mechanism.
-          await supabase
-            .from('recurring_lesson_slots')
-            .update({
-              pending_weekday: Number((fresh as any).target_weekday),
-              pending_start_time: String((fresh as any).target_start_time).slice(0, 8),
-              pending_effective_date: effectiveDate,
-              pending_duration_minutes: Number((fresh as any).target_duration_minutes ?? 60),
-              pending_lesson_type: (fresh as any).target_lesson_type ?? null,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', (fresh as any).current_slot_id);
+            .from('lessons')
+            .delete()
+            .eq('recurring_slot_id', createdRecurringId)
+            .eq('auto_generated', true)
+            .eq('status', 'scheduled')
+            .gte('lesson_date', effectiveDate);
+          await supabase.from('recurring_lesson_slots').delete().eq('id', createdRecurringId);
+          createdRecurringId = null;
         }
-      }
+        await supabase
+          .from('fixed_schedule_slots')
+          .update({
+            student_id: null,
+            is_available: true,
+            claimed_at: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', targetSlotId)
+          .eq('student_id', (fresh as any).student_id);
+      };
 
-      // 7. Regenerate lessons so the pending move takes effect (best effort).
       try {
-        await supabase.functions.invoke('generate-recurring-lessons', {
-          body: { student_id: (fresh as any).student_id },
-        });
-      } catch {
-        // Non-blocking: lessons regenerate on the next run too.
-      }
+        // 7. Apply the change.
+        if (isAddSecond && addSecondPlan) {
+          let recurringId = addSecondPlan.existingRecurringId;
+          if (recurringId) {
+            // Repair a reused slot that has no package link yet. Only set
+            // starts_on when it has no scheduled lessons yet (a leftover
+            // from a partial attempt) — never push back a live schedule.
+            const { data: existingLessons, error: existingLessonsError } = await supabase
+              .from('lessons')
+              .select('id')
+              .eq('recurring_slot_id', recurringId)
+              .eq('status', 'scheduled')
+              .gte('lesson_date', getCancunToday())
+              .limit(1);
+            if (existingLessonsError) throw existingLessonsError;
+            const { error: repairError } = await supabase
+              .from('recurring_lesson_slots')
+              .update({
+                package_id: addSecondPlan.packageId,
+                no_package_intentional: addSecondPlan.noPackageIntentional,
+                ...(existingLessons?.length ? {} : { starts_on: effectiveDate }),
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', recurringId);
+            if (repairError) throw repairError;
+          } else {
+            const { data: inserted, error: insertError } = await supabase
+              .from('recurring_lesson_slots')
+              .insert({
+                student_id: (fresh as any).student_id,
+                weekday: targetWeekday,
+                start_time: `${targetStartTime}:00`,
+                duration_minutes: targetDuration,
+                lesson_type: targetLessonType ?? 'Range',
+                package_id: addSecondPlan.packageId,
+                no_package_intentional: addSecondPlan.noPackageIntentional,
+                is_active: true,
+                coach_id: (target as any).coach_id ?? coachId ?? user.id,
+                starts_on: effectiveDate,
+                interval_weeks: 1,
+                interval_anchor: null,
+              })
+              .select('id')
+              .single();
+            if (insertError || !inserted?.id) {
+              throw insertError ?? new Error('No se pudo crear el horario recurrente.');
+            }
+            recurringId = inserted.id;
+            createdRecurringId = inserted.id;
+          }
 
-      // 8. Mark approved.
-      await supabase
-        .from('recurring_slot_change_requests')
-        .update({
-          status: 'approved',
-          reviewed_by: user.id,
-          reviewed_at: new Date().toISOString(),
-          effective_date: effectiveDate,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', req.id);
+          // Generate the lessons and VERIFY at least one exists for the new
+          // slot. A silent generator failure must not become an approval.
+          const { error: genError } = await supabase.functions.invoke(
+            'generate-recurring-lessons',
+            { body: { student_id: (fresh as any).student_id } },
+          );
+          if (genError) {
+            throw new Error(
+              `No se aprobó: no se pudieron generar las clases del nuevo horario (${genError.message}). La solicitud sigue pendiente.`,
+            );
+          }
+          const { data: generated, error: generatedError } = await supabase
+            .from('lessons')
+            .select('id')
+            .eq('recurring_slot_id', recurringId)
+            .eq('status', 'scheduled')
+            .gte('lesson_date', effectiveDate)
+            .limit(1);
+          if (generatedError) throw generatedError;
+          if (!generated?.length) {
+            throw new Error(
+              'No se aprobó: el nuevo horario no generó ninguna clase (revisa el paquete del alumno). La solicitud sigue pendiente y el horario sigue abierto.',
+            );
+          }
+        } else if ((fresh as any).request_type === 'change') {
+          if ((fresh as any).current_slot_kind === 'fixed' && (fresh as any).current_slot_id) {
+            // Free the old fixed spot…
+            await supabase
+              .from('fixed_schedule_slots')
+              .update({
+                student_id: null,
+                is_available: true,
+                claimed_at: null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', (fresh as any).current_slot_id);
+            // …and move the coach-assigned recurring slot that mirrors the old
+            // time, if the student has one (pending move, effective next week).
+            if (req.currentWeekday != null && req.currentStartTime) {
+              const { data: mirror } = await supabase
+                .from('recurring_lesson_slots')
+                .select('id')
+                .eq('student_id', (fresh as any).student_id)
+                .eq('is_active', true)
+                .eq('weekday', req.currentWeekday)
+                .eq('start_time', `${req.currentStartTime}:00`);
+              for (const m of (mirror ?? []) as any[]) {
+                await supabase
+                  .from('recurring_lesson_slots')
+                  .update({
+                    pending_weekday: targetWeekday,
+                    pending_start_time: `${targetStartTime}:00`,
+                    pending_effective_date: effectiveDate,
+                    pending_duration_minutes: targetDuration,
+                    pending_lesson_type: targetLessonType,
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq('id', m.id);
+              }
+            }
+          } else if ((fresh as any).current_slot_kind === 'recurring' && (fresh as any).current_slot_id) {
+            // Schedule the move on the coach-assigned slot (pending move,
+            // effective next week) — the coach's own mechanism.
+            await supabase
+              .from('recurring_lesson_slots')
+              .update({
+                pending_weekday: targetWeekday,
+                pending_start_time: `${targetStartTime}:00`,
+                pending_effective_date: effectiveDate,
+                pending_duration_minutes: targetDuration,
+                pending_lesson_type: targetLessonType,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', (fresh as any).current_slot_id);
+          }
+
+          // Regenerate lessons so the pending move takes effect (best effort
+          // for 'change': the pending move itself is already saved).
+          try {
+            await supabase.functions.invoke('generate-recurring-lessons', {
+              body: { student_id: (fresh as any).student_id },
+            });
+          } catch {
+            // Non-blocking: lessons regenerate on the next run too.
+          }
+        }
+
+        // 8. Mark approved — only after the schedule + lessons exist.
+        //    Conditional on still-pending so a concurrent review wins.
+        const { data: approvedRows, error: approveError } = await supabase
+          .from('recurring_slot_change_requests')
+          .update({
+            status: 'approved',
+            reviewed_by: user.id,
+            reviewed_at: new Date().toISOString(),
+            effective_date: effectiveDate,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', req.id)
+          .eq('status', 'pending')
+          .select('id');
+        if (approveError) throw approveError;
+        if (!approvedRows?.length) throw new Error(t('rcAlreadyReviewed'));
+      } catch (applyError) {
+        if (isAddSecond) await rollbackAddSecond();
+        throw applyError;
+      }
 
       // 9. The slot is taken now: auto-deny the other pending requests for
       //    it and notify those students.

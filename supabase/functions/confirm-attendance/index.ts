@@ -5,8 +5,10 @@
 //     their current response and package position ("Clase N de M").
 //   POST { action: "submit", token, responses: [{ lesson_id, status }] }
 //     -> writes lesson_confirmations (changeable until the lesson starts).
-//     "declined" cancels the lesson so the slot frees up; re-confirming a
-//     declined lesson re-activates it only if the time is still free.
+//     "declined" frees the slot: a sole attendee's occurrence is marked
+//     cancelled+skipped (so the generator does not resurrect it); in a joint
+//     lesson only the declining student is removed, the lesson stays for the
+//     others. Re-confirming re-activates / re-joins only if still possible.
 //
 // The front end calls this through supabase.functions.invoke. In Demo Mode
 // the call is answered locally with {} (no stub) — demo shows the link as
@@ -122,10 +124,9 @@ Deno.serve(async (req) => {
 
     const { data: lessons } = await service
       .from("lessons")
-      .select("id, student_id, package_id, lesson_date, lesson_time, lesson_type, duration_minutes, status, skipped, coach_id")
+      .select("id, student_id, package_id, lesson_date, lesson_time, lesson_type, duration_minutes, status, skipped, coach_id, recurring_slot_id")
       .gte("lesson_date", weekStart)
       .lte("lesson_date", weekEnd)
-      .eq("skipped", false)
       .in("status", ["scheduled", "cancelled"])
       .order("lesson_date", { ascending: true })
       .order("lesson_time", { ascending: true });
@@ -133,13 +134,13 @@ Deno.serve(async (req) => {
     // Keep only this student's lessons (primary or attendee), and only
     // cancelled ones they declined themselves.
     const myLessons: any[] = [];
+    const attendeesByLesson = new Map<string, string[]>();
     if (lessons && lessons.length > 0) {
       const ids = lessons.map((l: any) => l.id);
       const { data: attendeeRows } = await service
         .from("lesson_attendees")
         .select("lesson_id, student_id")
         .in("lesson_id", ids);
-      const attendeesByLesson = new Map<string, string[]>();
       for (const r of attendeeRows || []) {
         const arr = attendeesByLesson.get(r.lesson_id) || [];
         if (!arr.includes(r.student_id)) arr.push(r.student_id);
@@ -147,8 +148,13 @@ Deno.serve(async (req) => {
       }
       for (const l of lessons) {
         const attendees = attendeesByLesson.get(l.id) || (l.student_id ? [l.student_id] : []);
-        if (!attendees.includes(studentId)) continue;
-        if (l.status === "cancelled" && responseByLesson.get(l.id) !== "declined") continue;
+        const myResponse = responseByLesson.get(l.id);
+        // Include lessons I declined even if I was removed from the attendee
+        // list (joint lesson) or the occurrence was cancelled+skipped, so I
+        // can change my mind. Everything else skipped/cancelled is not mine
+        // to see (coach skip / coach cancellation).
+        if (!attendees.includes(studentId) && myResponse !== "declined") continue;
+        if ((l.status === "cancelled" || l.skipped) && myResponse !== "declined") continue;
         myLessons.push(l);
       }
     }
@@ -265,34 +271,93 @@ Deno.serve(async (req) => {
             );
           if (upErr) throw upErr;
 
+          const lessonRow = myLessons.find((l: any) => l.id === lessonId);
+          const attendees = attendeesByLesson.get(lessonId) ||
+            (lessonRow?.student_id ? [lessonRow.student_id] : []);
+          const others = attendees.filter((id: string) => id !== studentId);
+
           if (status === "declined") {
-            // Free the slot: cancel the lesson (credit returns implicitly —
-            // package usage only counts completed/no_show lessons).
-            await service
-              .from("lessons")
-              .update({ status: "cancelled" })
-              .eq("id", lessonId)
-              .eq("status", "scheduled");
+            if (others.length > 0 && lessonRow?.status === "scheduled" && !lessonRow?.skipped) {
+              // Joint lesson: only I leave. The lesson (and its package
+              // credit) stays for the other attendee(s) — cancelling the
+              // row would cancel the class for everyone.
+              await service.from("lesson_attendees")
+                .delete().eq("lesson_id", lessonId).eq("student_id", studentId);
+              if (lessonRow.student_id === studentId) {
+                // Keep lessons.student_id pointing at someone who attends.
+                await service.from("lessons")
+                  .update({ student_id: others[0] }).eq("id", lessonId);
+              }
+            } else {
+              // Sole attendee: free the time. cancelled+skipped is the
+              // occurrence exception the generator respects — a plain
+              // status='cancelled' (or a delete) let the next generation
+              // resurrect the class, and skipped=false kept it blocking
+              // the calendar / open-spot logic.
+              const { error: declErr } = await service
+                .from("lessons")
+                .update({
+                  status: "cancelled",
+                  skipped: true,
+                  skipped_at: new Date().toISOString(),
+                  skip_keep_closed: false,
+                })
+                .eq("id", lessonId)
+                .eq("status", "scheduled");
+              if (declErr) throw declErr;
+            }
+          } else if (lessonRow?.status === "scheduled" && !lessonRow?.skipped) {
+            // Confirming a joint lesson I had left: re-join as attendee.
+            if (!attendees.includes(studentId)) {
+              await service.from("lesson_attendees")
+                .upsert([{ lesson_id: lessonId, student_id: studentId }],
+                  { onConflict: "lesson_id,student_id", ignoreDuplicates: true });
+            }
           } else if (view.lesson_status === "cancelled") {
-            // Changing their mind: re-activate only if the time is still free.
-            const { data: clash } = await service
+            // Changing their mind on a sole-attendee decline: re-activate
+            // only if no other lesson of this coach overlaps the window
+            // (duration-aware, not exact start time).
+            const startMin = (() => {
+              const [h, m] = String(view.lesson_time).split(":").map(Number);
+              return h * 60 + (m || 0);
+            })();
+            const dur = (r: any) =>
+              ["Campo", "Playing Lesson", "Field Lesson"].includes(r?.lesson_type || "")
+                ? 120
+                : Number(r?.duration_minutes) > 0 ? Number(r.duration_minutes) : 60;
+            const endMin = startMin + dur(lessonRow);
+            const { data: dayLessons } = await service
               .from("lessons")
-              .select("id")
-              .eq("coach_id", myLessons.find((l: any) => l.id === lessonId)?.coach_id || "")
+              .select("id, lesson_time, duration_minutes, lesson_type, coach_id")
               .eq("lesson_date", view.lesson_date)
-              .eq("lesson_time", `${view.lesson_time}:00`)
               .eq("status", "scheduled")
-              .neq("id", lessonId)
-              .limit(1);
-            if (clash && clash.length > 0) {
+              .eq("skipped", false)
+              .neq("id", lessonId);
+            const coachId = lessonRow?.coach_id ?? null;
+            const clash = (dayLessons || []).some((l: any) => {
+              if (coachId && l.coach_id && l.coach_id !== coachId) return false;
+              const [h, m] = String(l.lesson_time || "0:0").split(":").map(Number);
+              const ls = h * 60 + (m || 0);
+              return startMin < ls + dur(l) && ls < endMin;
+            });
+            if (clash) {
               errors.push({ lesson_id: lessonId, error: "That time was already taken by another student" });
+              // Undo the confirmation write so the stored answer stays
+              // "declined" and matches the still-cancelled lesson.
+              await service.from("lesson_confirmations")
+                .update({ status: "declined", responded_at: new Date().toISOString() })
+                .eq("lesson_id", lessonId).eq("student_id", studentId);
               continue;
             }
-            await service
+            const { error: reactErr } = await service
               .from("lessons")
-              .update({ status: "scheduled" })
+              .update({ status: "scheduled", skipped: false, skipped_at: null, skip_keep_closed: false })
               .eq("id", lessonId)
               .eq("status", "cancelled");
+            if (reactErr) throw reactErr;
+            await service.from("lesson_attendees")
+              .upsert([{ lesson_id: lessonId, student_id: studentId }],
+                { onConflict: "lesson_id,student_id", ignoreDuplicates: true });
           }
           // Notify the admin only when the stored status CHANGES to
           // confirmed (first answer, or changed their mind after declining).

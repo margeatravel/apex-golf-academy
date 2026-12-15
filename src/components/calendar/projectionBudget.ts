@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { toISODate } from './calendarTypes';
 import { isCadenceWeek } from '@/lib/recurringCadence';
+import { getCancunToday } from '@/lib/cancunDate';
 
 /**
  * Build a set of (recurring_slot_id|YYYY-MM-DD) keys that are still allowed
@@ -38,11 +39,17 @@ export async function buildProjectionBudget(
   );
   if (pkgIds.length === 0) return allowed;
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayIso = toISODate(today);
+  // Budget is enumerated from today in Cancún (the calendar's timezone),
+  // not the device's — a device ahead of Cancún would otherwise mark
+  // today's still-valid projection as package-exhausted.
+  const todayIso = getCancunToday();
+  const [ty, tm, td] = todayIso.split('-').map(Number);
+  const today = new Date(ty, tm - 1, td, 12, 0, 0);
 
-  const [{ data: pkgs = [] }, { data: futureSched = [] }] = await Promise.all([
+  const [
+    { data: pkgs = [], error: pkgsError },
+    { data: futureSched = [], error: futureSchedError },
+  ] = await Promise.all([
     supabase
       .from('class_packages')
       .select('id, classes_remaining, is_active, ar_status')
@@ -57,6 +64,12 @@ export async function buildProjectionBudget(
       .eq('skipped', false)
       .gte('lesson_date', todayIso),
   ]);
+  // Never swallow: a failed budget query would paint every package-backed
+  // slot as exhausted/open. Let the calendar show its error state instead.
+  if (pkgsError) throw new Error(`Calendar failed to load (packages): ${pkgsError.message}`);
+  if (futureSchedError) {
+    throw new Error(`Calendar failed to load (scheduled lessons): ${futureSchedError.message}`);
+  }
 
   const scheduledByPkg = new Map<string, number>();
   (futureSched || []).forEach((l: any) => {

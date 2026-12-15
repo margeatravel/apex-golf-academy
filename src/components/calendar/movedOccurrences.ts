@@ -34,7 +34,8 @@ export async function fetchMovedOccurrenceKeys(
     .gte('lesson_date', addDays(startDate, -7))
     .lte('lesson_date', addDays(endDate, 7));
   if (coachId) q = q.eq('coach_id', coachId);
-  const { data } = await q;
+  const { data, error } = await q;
+  if (error) throw new Error(`Calendar failed to load (moved lessons): ${error.message}`);
   for (const l of (data as any[]) || []) {
     const slotWd = wdById.get(l.recurring_slot_id);
     if (slotWd === undefined || !l.lesson_date) continue;

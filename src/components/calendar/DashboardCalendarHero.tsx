@@ -44,7 +44,7 @@ export function DashboardCalendarHero() {
       return d;
     });
   }, []);
-  const { data: byDate = {}, isLoading } = useCalendarWeek(days);
+  const { data: byDate = {}, isLoading, isError, error, refetch } = useCalendarWeek(days);
 
   const [actionSlot, setActionSlot] = useState<SlotItem | null>(null);
   const [actionEmpty, setActionEmpty] = useState<{ date: string } | null>(null);
@@ -170,7 +170,15 @@ export function DashboardCalendarHero() {
       return;
     }
     const openId = slot.raw?.open?.id;
-    const recurringId = slot.raw?.recurring?.id;
+
+    // A derived gap (skipped week / off-cadence / package exhausted) has no
+    // open-spot row: never fall back to deleting the recurring slot behind
+    // it — that would erase the student's whole fixed schedule.
+    if (!openId) {
+      return toast.error(
+        'This is a free week in a fixed schedule, not an open spot — nothing was removed. Book a one-time lesson here instead.',
+      );
+    }
 
     if (openId) {
       const { data, error } = await supabase
@@ -184,20 +192,6 @@ export function DashboardCalendarHero() {
         refreshAll();
         return toast.error('This open spot belongs to another coach. Refreshing calendar…');
       }
-    } else if (recurringId) {
-      const { data, error } = await supabase
-        .from('recurring_lesson_slots')
-        .delete()
-        .eq('id', recurringId)
-        .eq('coach_id', user.id)
-        .select('id');
-      if (error) return toast.error(error.message);
-      if (!data?.length) {
-        refreshAll();
-        return toast.error('This open spot belongs to another coach. Refreshing calendar…');
-      }
-    } else {
-      return toast.error('Could not find spot ID');
     }
 
     toast.success('Open spot removed.');
@@ -276,7 +270,22 @@ export function DashboardCalendarHero() {
       </div>
 
       {/* 4-day strip */}
-      {isLoading ? (
+      {isError ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-6 text-center space-y-3"
+        >
+          <p className="text-sm font-semibold text-red-200">
+            The calendar could not be loaded — these days are NOT necessarily free.
+          </p>
+          <p className="text-xs text-red-200/70">
+            {(error as Error)?.message || 'Unknown error'} Do not book from this screen until it loads.
+          </p>
+          <Button size="sm" variant="outline" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : isLoading ? (
         <div className="flex items-center justify-center py-8 text-[#F5F0E8]/70 text-sm">
           <Loader2 className="h-4 w-4 animate-spin mr-2" /> Loading…
         </div>

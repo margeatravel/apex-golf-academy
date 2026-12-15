@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Dialog,
@@ -17,7 +18,8 @@ import {
   Users,
   ExternalLink,
 } from 'lucide-react';
-import { SlotItem, SLOT_STYLE, fmtTime12h, WEEKDAYS_FULL } from './calendarTypes';
+import { SlotItem, SLOT_STYLE, fmtTime12h, WEEKDAYS_FULL, isDerivedOpenGap } from './calendarTypes';
+import { getCancunToday } from '@/lib/cancunDate';
 
 interface BaseProps {
   open: boolean;
@@ -78,6 +80,12 @@ export function SlotActionSheet(props: BaseProps) {
     onDeleteLesson,
   } = props;
   const navigate = useNavigate();
+  // Removing a real open spot needs an explicit second step that says
+  // exactly what disappears (every week vs one date) — never one tap.
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  useEffect(() => {
+    setConfirmRemoveOpen(false);
+  }, [open, slot?.id, emptyCell?.date]);
 
   const close = () => onOpenChange(false);
   const wrap = (fn?: () => void) => () => {
@@ -87,6 +95,22 @@ export function SlotActionSheet(props: BaseProps) {
 
   // Empty-cell mode
   if (!slot && emptyCell) {
+    if (emptyCell.date < getCancunToday()) {
+      return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle className="text-[#F5F0E8] text-base">
+                {fmtNiceDate(emptyCell.date)}
+              </DialogTitle>
+              <DialogDescription className="text-[#F5F0E8]/65 text-xs">
+                This date already passed — nothing can be added here.
+              </DialogDescription>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>
+      );
+    }
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-sm">
@@ -127,6 +151,19 @@ export function SlotActionSheet(props: BaseProps) {
 
   if (!slot) return null;
 
+  const isPast = slot.date < getCancunToday();
+  // A derived gap (skipped week / off-cadence / package exhausted) is not a
+  // real open spot: there is no open-spot row to edit or remove, and
+  // "removing" it would delete the student's entire fixed schedule.
+  const derivedGap = isDerivedOpenGap(slot);
+  const gapExplanation =
+    slot.open_gap_reason === 'skipped_week'
+      ? 'This week was skipped by the student who holds this fixed schedule. You can book a one-time lesson here; the fixed schedule itself is not changed.'
+      : slot.open_gap_reason === 'off_cadence'
+      ? 'This is an off week in a fixed schedule that does not run every week. You can book a one-time lesson here; the fixed schedule itself is not changed.'
+      : slot.open_gap_reason === 'package_exhausted'
+      ? "The package behind this fixed schedule has no lessons left for this date. You can book a one-time lesson here; the fixed schedule itself is not changed."
+      : 'This time is free this week only. You can book a one-time lesson here; no fixed schedule is changed.';
   const style = SLOT_STYLE[slot.kind];
   const headline =
     slot.kind === 'open'
@@ -250,7 +287,23 @@ export function SlotActionSheet(props: BaseProps) {
           )}
 
           {/* OPEN SPOT */}
-          {slot.kind === 'open' && (
+          {slot.kind === 'open' && isPast && (
+            <p className="text-[11px] text-[#F5F0E8]/60 px-1 leading-snug">
+              This date already passed — this spot can no longer be booked, edited or removed.
+            </p>
+          )}
+          {slot.kind === 'open' && !isPast && derivedGap && (
+            <>
+              <p className="text-[11px] text-[#F5F0E8]/60 px-1 leading-snug">{gapExplanation}</p>
+              <Button
+                onClick={wrap(() => onConvertOpenToOneTime?.(slot))}
+                className="justify-start gap-2 bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
+              >
+                <CalendarPlus className="h-4 w-4" /> Book a one-time lesson here
+              </Button>
+            </>
+          )}
+          {slot.kind === 'open' && !isPast && !derivedGap && !confirmRemoveOpen && (
             <>
               <Button
                 onClick={wrap(() => onEditOpenSpot?.(slot))}
@@ -273,11 +326,34 @@ export function SlotActionSheet(props: BaseProps) {
                 <CalendarPlus className="h-4 w-4" /> Book a one-time lesson here
               </Button>
               <Button
-                onClick={wrap(() => onDeleteOpenSpot?.(slot))}
+                onClick={() => setConfirmRemoveOpen(true)}
                 variant="outline"
                 className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
               >
                 <Trash2 className="h-4 w-4" /> Remove open spot
+              </Button>
+            </>
+          )}
+          {slot.kind === 'open' && !isPast && !derivedGap && confirmRemoveOpen && (
+            <>
+              <p className="text-[11px] text-red-200/90 px-1 leading-snug">
+                {slot.raw?.open?.specific_date
+                  ? `Remove this one-time open spot on ${fmtNiceDate(slot.date)} at ${fmtTime12h(slot.start_time)}? Students will no longer be able to claim it.`
+                  : `Remove this open spot every week (${WEEKDAYS_FULL[new Date(slot.date + 'T12:00:00').getDay()]}s at ${fmtTime12h(slot.start_time)})? It disappears from all future weeks, not just this one. Students will no longer be able to claim it.`}
+              </p>
+              <Button
+                onClick={wrap(() => onDeleteOpenSpot?.(slot))}
+                variant="outline"
+                className="justify-start gap-2 border-red-500/60 bg-red-500/15 text-red-200 hover:bg-red-500/25"
+              >
+                <Trash2 className="h-4 w-4" /> Yes, remove open spot
+              </Button>
+              <Button
+                onClick={() => setConfirmRemoveOpen(false)}
+                variant="outline"
+                className="justify-start gap-2"
+              >
+                Keep it
               </Button>
             </>
           )}

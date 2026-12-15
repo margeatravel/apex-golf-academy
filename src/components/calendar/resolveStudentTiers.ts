@@ -32,12 +32,13 @@ export async function resolveStudentTiers(
   }
 
   // 1) Stripe-backed subscriptions
-  const { data: paidSubs = [] } = await supabase
+  const { data: paidSubs = [], error: paidSubsError } = await supabase
     .from('subscriptions')
     .select('student_id, plan_tier, status')
     .in('status', ['active', 'trialing'])
     .in('plan_tier', ['scratch', 'pro', 'apex'])
     .in('student_id', ids);
+  if (paidSubsError) throw new Error(`Calendar failed to load (subscriptions): ${paidSubsError.message}`);
   (paidSubs || []).forEach((s: any) => {
     if (!s.student_id || !s.plan_tier) return;
     paidIds.add(s.student_id);
@@ -45,10 +46,11 @@ export async function resolveStudentTiers(
   });
 
   // 2) Profile plan_tier + manual override fallback
-  const { data: profiles = [] } = await supabase
+  const { data: profiles = [], error: profilesError } = await supabase
     .from('profiles')
     .select('id, plan_tier, manual_plan_override, override_expires_at')
     .in('id', ids);
+  if (profilesError) throw new Error(`Calendar failed to load (student tiers): ${profilesError.message}`);
   const now = Date.now();
   (profiles || []).forEach((p: any) => {
     // Mirror getEffectivePlan: a non-expired manual override ALWAYS wins

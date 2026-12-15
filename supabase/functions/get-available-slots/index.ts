@@ -37,23 +37,30 @@ function timeToMinutes(t: string): number {
   const [h, m] = t.split(":").map(Number);
   return h * 60 + (m || 0);
 }
-/** Monday (Mon–Sun week) of a YYYY-MM-DD date — same as generate-recurring-lessons. */
-function mondayOfISO(dateStr: string): string {
+function mondayOf(dateStr: string): string {
   const [y, m, d] = dateStr.substring(0, 10).split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
   dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
   return dt.toISOString().slice(0, 10);
 }
-
-/** Custom cadence (every N weeks): true on weeks the student actually comes. */
 function isCadenceWeek(dateStr: string, anchor: string | null | undefined, n: number | null | undefined): boolean {
   if (!n || n <= 1 || !anchor) return true;
-  const a = Date.parse(`${mondayOfISO(String(anchor))}T00:00:00Z`);
-  const b = Date.parse(`${mondayOfISO(dateStr)}T00:00:00Z`);
+  const a = Date.parse(`${mondayOf(String(anchor))}T00:00:00Z`);
+  const b = Date.parse(`${mondayOf(dateStr)}T00:00:00Z`);
   const weeks = Math.round((b - a) / (7 * 86400000));
   return weeks >= 0 && weeks % n === 0;
 }
-
+/** Paginated select (PostgREST caps at 1000 rows). */
+async function fetchAll(makeQuery: () => any): Promise<any[]> {
+  const rows: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await makeQuery().range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return rows;
+}
 function minutesToTime(min: number): string {
   const h = Math.floor(min / 60).toString().padStart(2, "0");
   const m = (min % 60).toString().padStart(2, "0");
@@ -98,12 +105,13 @@ serve(async (req) => {
     const earliestUtc = new Date(nowUtc.getTime() + minNoticeHours * 3600 * 1000);
     const latestUtc = new Date(nowUtc.getTime() + maxAdvanceDays * 86400 * 1000);
 
-    // Blocks within range
-    const { data: blocks = [] } = await supabase
+    // Blocks within range (coach-filtered below, once target coach is known;
+    // coach_id NULL = default coach legacy rows)
+    const blocksAll = await fetchAll(() => supabase
       .from("coach_availability_blocks")
-      .select("block_date, start_time, end_time")
+      .select("block_date, start_time, end_time, coach_id")
       .gte("block_date", startDate)
-      .lte("block_date", endDate);
+      .lte("block_date", endDate));
 
     // Existing lessons within range (any student). Used both to detect
     // which times are already taken AND to detect which weeks are skipped
@@ -112,11 +120,11 @@ serve(async (req) => {
     // flow marks the lesson cancelled AND skipped (open), which frees the
     // week exactly like a skip. The taken-loop below ignores cancelled
     // rows, and only skipped+open rows count as freed.
-    const { data: lessons = [] } = await supabase
+    const lessonsAll = await fetchAll(() => supabase
       .from("lessons")
-      .select("lesson_date, lesson_time, duration_minutes, lesson_type, status, skipped, skip_keep_closed, recurring_slot_id")
+      .select("lesson_date, lesson_time, duration_minutes, lesson_type, status, skipped, skip_keep_closed, recurring_slot_id, coach_id")
       .gte("lesson_date", startDate)
-      .lte("lesson_date", endDate);
+      .lte("lesson_date", endDate));
 
     // Slots are sourced EXCLUSIVELY from fixed_schedule_slots (the coach's
     // calendar of "open spots" + claimed fixed-schedule spots). A slot is
@@ -144,9 +152,14 @@ serve(async (req) => {
       } catch (_) { /* anon key / invalid token → default coach */ }
     }
 
+    const blocks = blocksAll.filter((b: any) =>
+      (b.coach_id ?? DEFAULT_COACH_ID) === targetCoachId);
+    const lessons = lessonsAll.filter((l: any) =>
+      (l.coach_id ?? DEFAULT_COACH_ID) === targetCoachId);
+
     const { data: fixedSlotsRaw = [] } = await supabase
       .from("fixed_schedule_slots")
-      .select("day_of_week, start_time, duration_minutes, student_id, is_available, coach_id, specific_date");
+      .select("day_of_week, start_time, duration_minutes, lesson_type, student_id, is_available, coach_id, specific_date");
     const fixedSlots = (fixedSlotsRaw || []).filter((r: any) =>
       (r.coach_id ?? DEFAULT_COACH_ID) === targetCoachId,
     );
@@ -154,24 +167,30 @@ serve(async (req) => {
     // ── Recurring weekly slots (the coach calendar's "fixed" tiles). These
     // occupy their weekday/time even when no concrete lesson row exists yet,
     // which is exactly what the Master Calendar projects via useCalendarWeek.
-    const { data: recurringSlots = [] } = await supabase
+    const { data: recurringSlotsRaw = [] } = await supabase
       .from("recurring_lesson_slots")
-      .select("id, weekday, start_time, duration_minutes, lesson_type, is_active, paused_until, coach_id, interval_weeks, interval_anchor")
+      .select("id, weekday, start_time, duration_minutes, lesson_type, is_active, paused_until, starts_on, ends_on, interval_weeks, interval_anchor, coach_id, pending_effective_date, pending_weekday, pending_start_time, pending_duration_minutes, pending_lesson_type, pending_interval_weeks, pending_interval_anchor")
       .eq("is_active", true);
+    const recurringSlots = (recurringSlotsRaw || []).filter((r: any) =>
+      (r.coach_id ?? DEFAULT_COACH_ID) === targetCoachId);
 
     // Weeks the coach freed: a lesson skipped for that week (or cancelled
     // by the admin, which also marks it skipped) with skip_keep_closed=false.
     // Those (date, time) pairs are bookable again — see (b) below — and must
     // not count as taken. A skipped week kept closed stays blocked.
-    const freedByDate = new Map<string, Set<string>>();
+    // Freed windows as [startMin, endMin) intervals (duration-aware).
+    const freedByDate = new Map<string, Array<[number, number]>>();
     const freedRecurringByDate = new Map<string, Set<string>>();
     for (const l of lessons || []) {
       if ((l as any).skipped !== true || (l as any).skip_keep_closed === true) continue;
       if (!l.lesson_date || !l.lesson_time) continue;
       const d = l.lesson_date as string;
-      const t = (l.lesson_time as string).slice(0, 5);
-      if (!freedByDate.has(d)) freedByDate.set(d, new Set());
-      freedByDate.get(d)!.add(t);
+      const fs = timeToMinutes(l.lesson_time as string);
+      const fdur = ["Campo", "Playing Lesson", "Field Lesson"].includes((l.lesson_type as string) ?? "")
+        ? 120
+        : (l.duration_minutes as number) || 60;
+      if (!freedByDate.has(d)) freedByDate.set(d, []);
+      freedByDate.get(d)!.push([fs, fs + fdur]);
       const rsid = (l as any).recurring_slot_id as string | null | undefined;
       if (rsid) {
         if (!freedRecurringByDate.has(d)) freedRecurringByDate.set(d, new Set());
@@ -195,9 +214,12 @@ serve(async (req) => {
     for (const l of lessons || []) {
       if (!l.lesson_date || !l.lesson_time) continue;
       const t = (l.lesson_time as string).slice(0, 5);
-      // A freed week occupies nothing; a cancelled lesson is gone either way.
-      if (freedByDate.get(l.lesson_date as string)?.has(t)) continue;
-      if ((l as any).status === 'cancelled') continue;
+      // Skipped + open (freed week) occupies nothing, whatever its window;
+      // skipped + keep_closed stays closed and blocks its full window.
+      // Cancelled / no-show lessons occupy nothing.
+      if ((l as any).skipped === true && (l as any).skip_keep_closed !== true) continue;
+      if ((l as any).status === 'cancelled' && (l as any).skipped !== true) continue;
+      if ((l as any).status === 'no_show') continue;
       takenSet.add(`${l.lesson_date}|${t}`);
       const sMin = timeToMinutes(l.lesson_time as string);
       const eMin = sMin + lessonOccupiedMinutes(l);
@@ -247,24 +269,49 @@ serve(async (req) => {
       // Recurring weekly slots projected onto this date occupy their window,
       // mirroring the coach calendar's `fixed` tiles — except a slot whose
       // week the coach freed, which must not block its own time.
+      const slotsWithLessonToday = new Set(
+        (lessons || [])
+          .filter((l: any) => l.lesson_date === cursor && l.recurring_slot_id &&
+            l.status !== 'cancelled' && l.status !== 'no_show' && l.skipped !== true)
+          .map((l: any) => l.recurring_slot_id),
+      );
       const recurringIntervals: Array<[number, number]> = (recurringSlots || [])
-        .filter((r: any) => r.weekday === wd &&
-          !(r.paused_until && cursor < String(r.paused_until).slice(0, 10)) &&
-          !freedRecurringByDate.get(cursor)?.has((r as any).id) &&
-          // Every-N-weeks students only occupy their time on cadence weeks.
-          isCadenceWeek(cursor, r.interval_anchor, r.interval_weeks))
+        .filter((r: any) => {
+          if (freedRecurringByDate.get(cursor)?.has(r.id)) return false;
+          if (slotsWithLessonToday.has(r.id)) return false; // concrete lesson already counted
+          if (r.starts_on && String(r.starts_on).slice(0, 10) > cursor) return false;
+          if (r.ends_on && cursor >= String(r.ends_on).slice(0, 10)) return false;
+          if (r.paused_until && cursor < String(r.paused_until).slice(0, 10)) return false;
+          return true;
+        })
         .map((r: any) => {
-          const sMin = timeToMinutes(r.start_time as string);
-          const dur = longLessonTypes.has((r.lesson_type as string) ?? "")
+          // Configuration in effect on this date (pending move once effective).
+          const eff = r.pending_effective_date &&
+            String(r.pending_effective_date).slice(0, 10) <= cursor;
+          const cfg = eff ? {
+            weekday: r.pending_weekday ?? r.weekday,
+            start_time: r.pending_start_time ?? r.start_time,
+            duration_minutes: r.pending_duration_minutes ?? r.duration_minutes,
+            lesson_type: r.pending_lesson_type ?? r.lesson_type,
+            interval_weeks: r.pending_interval_weeks ?? r.interval_weeks,
+            interval_anchor: r.pending_interval_anchor ?? r.interval_anchor,
+          } : r;
+          if (cfg.weekday !== wd) return null;
+          if (!isCadenceWeek(cursor, cfg.interval_anchor, cfg.interval_weeks)) return null;
+          const sMin = timeToMinutes(cfg.start_time as string);
+          const dur = longLessonTypes.has((cfg.lesson_type as string) ?? "")
             ? 120
-            : (r.duration_minutes as number) || duration;
+            : (cfg.duration_minutes as number) || duration;
           return [sMin, sMin + dur] as [number, number];
-        });
+        })
+        .filter(Boolean) as Array<[number, number]>;
 
       for (const r of daySlots) {
         const startTime = ((r as any).start_time as string).slice(0, 5);
         const sMin = timeToMinutes((r as any).start_time as string);
-        const eMin = sMin + ((r as any).duration_minutes ?? duration);
+        const eMin = sMin + (longLessonTypes.has(((r as any).lesson_type as string) ?? "")
+          ? 120
+          : ((r as any).duration_minutes ?? duration));
 
         // (a) Genuinely unclaimed open spots are offered.
         const isUnclaimedOpenSpot =
@@ -273,7 +320,7 @@ serve(async (req) => {
         // is offered for this date only.
         const isFreedBySkip =
           (r as any).student_id != null &&
-          !!freedByDate.get(cursor)?.has(startTime);
+          (freedByDate.get(cursor) ?? []).some(([fs, fe]) => sMin >= fs && sMin < fe);
         if (!isUnclaimedOpenSpot && !isFreedBySkip) continue;
 
         // Already taken by another lesson overlapping this slot's window?
@@ -302,31 +349,6 @@ serve(async (req) => {
         if (!slots.includes(startTime)) slots.push(startTime);
       }
 
-
-      // (c) Recurring students who are not coming this date: paused (before
-      // paused_until, exclusive — same as generate-recurring-lessons) or an
-      // off-cadence week of an every-N-weeks student. Their time is free, so
-      // it is offered with the same taken / recurring / block / window checks.
-      for (const r of recurringSlots || []) {
-        if ((r as any).weekday !== wd) continue;
-        if (((r as any).coach_id ?? DEFAULT_COACH_ID) !== targetCoachId) continue;
-        const isPaused = !!(r as any).paused_until && cursor < String((r as any).paused_until).slice(0, 10);
-        const isOffCadence = (r as any).interval_weeks > 1 &&
-          !isCadenceWeek(cursor, (r as any).interval_anchor, (r as any).interval_weeks);
-        if (!isPaused && !isOffCadence) continue;
-        const startTime = ((r as any).start_time as string).slice(0, 5);
-        const sMin = timeToMinutes((r as any).start_time as string);
-        const eMin = sMin + (longLessonTypes.has(((r as any).lesson_type as string) ?? "")
-          ? 120
-          : ((r as any).duration_minutes as number) || duration);
-        const dayTaken = takenIntervals.get(cursor) ?? [];
-        if (dayTaken.some(([ts, te]) => sMin < te && eMin > ts)) continue;
-        if (recurringIntervals.some(([ts, te]) => sMin < te && eMin > ts)) continue;
-        if (blockRanges.some(([bs, be]) => sMin < be + buffer && eMin + buffer > bs)) continue;
-        const slotUtc = cancunWallToUtc(cursor, startTime);
-        if (slotUtc < earliestUtc || slotUtc > latestUtc) continue;
-        if (!slots.includes(startTime)) slots.push(startTime);
-      }
 
       slots.sort();
       result.push({ date: cursor, slots });

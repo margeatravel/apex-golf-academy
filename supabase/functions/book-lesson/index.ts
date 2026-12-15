@@ -16,6 +16,26 @@ function timeToMinutes(t: string): number {
   return h * 60 + (m || 0);
 }
 
+/** Effective occupied minutes: Campo/Playing/Field = 120, else duration or 60. */
+function effDur(r: any): number {
+  if (["Campo", "Playing Lesson", "Field Lesson"].includes(String(r?.lesson_type ?? ""))) return 120;
+  const d = Number(r?.duration_minutes);
+  return Number.isFinite(d) && d > 0 ? d : 60;
+}
+function mondayOf(dateStr: string): string {
+  const [y, m, d] = dateStr.substring(0, 10).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
+  return dt.toISOString().slice(0, 10);
+}
+function isCadenceWeek(dateStr: string, anchor: string | null | undefined, n: number | null | undefined): boolean {
+  if (!n || n <= 1 || !anchor) return true;
+  const a = Date.parse(`${mondayOf(String(anchor))}T00:00:00Z`);
+  const b = Date.parse(`${mondayOf(dateStr)}T00:00:00Z`);
+  const weeks = Math.round((b - a) / (7 * 86400000));
+  return weeks >= 0 && weeks % n === 0;
+}
+
 function cancunWeekday(dateStr: string): number {
   const d = new Date(`${dateStr}T12:00:00-05:00`);
   const wd = new Intl.DateTimeFormat("en-US", { timeZone: "America/Cancun", weekday: "short" }).format(d);
@@ -214,7 +234,7 @@ serve(async (req) => {
     const slotStartMin = timeToMinutes(lessonTime);
     const { data: fixedSlots = [] } = await admin
       .from("fixed_schedule_slots")
-      .select("day_of_week, start_time, duration_minutes, student_id, is_available, coach_id, specific_date")
+      .select("day_of_week, start_time, duration_minutes, lesson_type, student_id, is_available, coach_id, specific_date")
       .eq("day_of_week", wd);
 
     // Coach scoping: student's assigned coach (profiles.assigned_coach_id),
@@ -238,6 +258,8 @@ serve(async (req) => {
     );
 
     let allowed = !!openSpot;
+    let allowedViaSkip = false;
+    const freedSkipStarts = new Set<number>();
     if (!allowed) {
       // Allow if any lesson on this exact date+time is marked as skipped
       // (and not kept closed) — this is the coach's manual "open this week"
@@ -248,15 +270,21 @@ serve(async (req) => {
       // (409 "unavailable") even though the calendar shows them as open.
       const { data: weekLessons = [] } = await admin
         .from("lessons")
-        .select("id, lesson_time, skipped, skip_keep_closed, status, coach_id")
+        .select("id, lesson_time, duration_minutes, lesson_type, skipped, skip_keep_closed, status, coach_id")
         .eq("lesson_date", lessonDate)
         .eq("skipped", true);
-      allowed = (weekLessons || []).some(
-        (l: any) =>
-          ((l.lesson_time as string) || "").slice(0, 5) === requestedTime &&
-          !l.skip_keep_closed &&
-          (l.coach_id ?? DEFAULT_COACH_ID) === targetCoachId,
-      );
+      for (const l of weekLessons || []) {
+        if (l.skip_keep_closed) continue;
+        if ((l.coach_id ?? DEFAULT_COACH_ID) !== targetCoachId) continue;
+        const ls = timeToMinutes(String(l.lesson_time || "0:00"));
+        // The freed window must cover the requested start (a skipped 9–11
+        // Campo frees a 10:00 booking, not only a 9:00 one).
+        if (slotStartMin >= ls && slotStartMin < ls + effDur(l)) {
+          allowed = true;
+          allowedViaSkip = true;
+          freedSkipStarts.add(ls);
+        }
+      }
     }
 
     if (!allowed) {
@@ -266,15 +294,19 @@ serve(async (req) => {
     }
 
     const refSlot = openSpot ?? matchingSlots[0];
-    const slotEndMin =
-      slotStartMin + ((refSlot as any)?.duration_minutes ?? duration);
+    const bookingDuration = Math.max(
+      effDur({ duration_minutes: (refSlot as any)?.duration_minutes ?? duration, lesson_type: lessonType }),
+      duration,
+    );
+    const slotEndMin = slotStartMin + bookingDuration;
 
     // Check date blocks
     const { data: blocks = [] } = await admin
       .from("coach_availability_blocks")
-      .select("start_time, end_time")
+      .select("start_time, end_time, coach_id")
       .eq("block_date", lessonDate);
     for (const b of blocks || []) {
+      if (((b as any).coach_id ?? DEFAULT_COACH_ID) !== targetCoachId) continue;
       if (!b.start_time && !b.end_time) {
         return new Response(JSON.stringify({ error: "blocked", message: "That date is blocked." }), {
           status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -291,19 +323,81 @@ serve(async (req) => {
       }
     }
 
-    // Check existing lessons at this exact date+time (skipped occurrences
-    // free up the slot for that single week — match get-available-slots).
+    // Conflict by DURATION OVERLAP, not exact start time (a 9–11 Campo
+    // lesson blocks a 10:00 booking). Sources, all scoped to this coach:
+    // concrete lessons, projected recurring slots (cadence/pause/start/end/
+    // pending-move aware, unless that week was freed by a skip), and other
+    // claimed fixed spots overlapping the window.
+    const overlaps = (sMin: number, eMin: number) => slotStartMin < eMin && sMin < slotEndMin;
     const { data: sameDayLessons = [] } = await admin
       .from("lessons")
-      .select("id, lesson_time, status, skipped")
+      .select("id, lesson_time, duration_minutes, lesson_type, status, skipped, coach_id, recurring_slot_id")
       .eq("lesson_date", lessonDate)
-      .neq("status", "cancelled")
+      .not("status", "in", "(cancelled,no_show)")
       .eq("skipped", false);
-    const conflict = (sameDayLessons || []).some((l: any) => {
-      const t = ((l.lesson_time as string) || "").slice(0, 5);
-      return t === requestedTime;
+    const lessonConflict = (sameDayLessons || []).some((l: any) => {
+      if ((l.coach_id ?? DEFAULT_COACH_ID) !== targetCoachId) return false;
+      const ls = timeToMinutes(String(l.lesson_time || "0:00"));
+      return overlaps(ls, ls + effDur(l));
     });
-    if (conflict) {
+
+    let recurringConflict = false;
+    if (!lessonConflict) {
+      const [{ data: recurringSlots = [] }, { data: freedRows = [] }] = await Promise.all([
+        admin.from("recurring_lesson_slots")
+          .select("id, weekday, start_time, duration_minutes, lesson_type, coach_id, starts_on, ends_on, paused_until, interval_weeks, interval_anchor, pending_effective_date, pending_weekday, pending_start_time, pending_duration_minutes, pending_lesson_type, pending_interval_weeks, pending_interval_anchor")
+          .eq("is_active", true),
+        admin.from("lessons")
+          .select("recurring_slot_id")
+          .eq("lesson_date", lessonDate)
+          .eq("skipped", true)
+          .eq("skip_keep_closed", false)
+          .not("recurring_slot_id", "is", null),
+      ]);
+      const freedSlotIds = new Set((freedRows || []).map((r: any) => r.recurring_slot_id));
+      const slotsWithLesson = new Set(
+        (sameDayLessons || []).map((l: any) => l.recurring_slot_id).filter(Boolean),
+      );
+      recurringConflict = (recurringSlots || []).some((r: any) => {
+        if ((r.coach_id ?? DEFAULT_COACH_ID) !== targetCoachId) return false;
+        if (freedSlotIds.has(r.id) || slotsWithLesson.has(r.id)) return false;
+        // Configuration in effect on lessonDate (pending move once effective).
+        const eff = r.pending_effective_date &&
+          String(r.pending_effective_date).slice(0, 10) <= lessonDate;
+        const cfg = eff ? {
+          weekday: r.pending_weekday ?? r.weekday,
+          start_time: r.pending_start_time ?? r.start_time,
+          duration_minutes: r.pending_duration_minutes ?? r.duration_minutes,
+          lesson_type: r.pending_lesson_type ?? r.lesson_type,
+          interval_weeks: r.pending_interval_weeks ?? r.interval_weeks,
+          interval_anchor: r.pending_interval_anchor ?? r.interval_anchor,
+        } : r;
+        if (cfg.weekday !== wd) return false;
+        if (r.starts_on && String(r.starts_on).slice(0, 10) > lessonDate) return false;
+        if (r.ends_on && lessonDate >= String(r.ends_on).slice(0, 10)) return false;
+        if (r.paused_until && lessonDate < String(r.paused_until).slice(0, 10)) return false;
+        if (!isCadenceWeek(lessonDate, cfg.interval_anchor, cfg.interval_weeks)) return false;
+        const rs = timeToMinutes(String(cfg.start_time));
+        return overlaps(rs, rs + effDur(cfg));
+      });
+    }
+
+    // Other claimed fixed spots overlapping the window. The one freed by a
+    // skip this week (booking inside its freed window) is exempt; any other
+    // claimed spot overlapping by duration is a conflict.
+    const fixedConflict = !lessonConflict && !recurringConflict &&
+      (fixedSlots || []).some((r: any) => {
+        if (r.student_id == null || r.student_id === studentId) return false;
+        if ((r.coach_id ?? DEFAULT_COACH_ID) !== targetCoachId) return false;
+        if (r.specific_date != null && String(r.specific_date).slice(0, 10) !== lessonDate) return false;
+        if (r.day_of_week !== wd) return false;
+        const fs = timeToMinutes(String(r.start_time));
+        if (!overlaps(fs, fs + effDur(r))) return false;
+        if (allowedViaSkip && freedSkipStarts.has(fs)) return false;
+        return true;
+      });
+
+    if (lessonConflict || recurringConflict || fixedConflict) {
       return new Response(JSON.stringify({ error: "taken", message: "That time was just booked. Please pick another." }), {
         status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -317,7 +411,7 @@ serve(async (req) => {
         coach_id: (openSpot as any)?.coach_id ?? targetCoachId,
         lesson_date: lessonDate,
         lesson_time: lessonTime,
-        duration_minutes: duration,
+        duration_minutes: bookingDuration,
         lesson_type: lessonType,
         status: "scheduled",
         package_id: isUnpaidBooking ? null : activePackageId,

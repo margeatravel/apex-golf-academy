@@ -9,6 +9,16 @@ import { fetchLinkablePackagesByStudent } from '@/lib/recurringSlotPackages';
 import { isDemoModeActive } from '@/contexts/DemoModeContext';
 import { buildDemoCalendarWeek } from '@/data/demoData';
 import { useAuth } from '@/contexts/AuthContext';
+import { getCancunToday } from '@/lib/cancunDate';
+
+/**
+ * Supabase errors must surface (react-query error state) instead of being
+ * swallowed into an empty-looking calendar: a calendar that failed to load
+ * must never look like a free week, or the coach double-books it.
+ */
+function throwIfError(error: { message?: string } | null | undefined, what: string) {
+  if (error) throw new Error(`Calendar failed to load (${what}): ${error.message ?? 'unknown error'}`);
+}
 
 /**
  * Aggregates all sources of truth for the Master Calendar within a date range:
@@ -35,6 +45,7 @@ export function useCalendarWeek(weekDates: Date[]) {
   return useQuery({
     queryKey: ['master-calendar-week', startDate, endDate, effectiveCoachId ?? user?.id, isDemoModeActive() ? 'demo' : 'live'],
     enabled: !!startDate && !!endDate && (isDemoModeActive() || !!(effectiveCoachId ?? user?.id)),
+    retry: 1,
     queryFn: async (): Promise<Record<string, SlotItem[]>> => {
       if (isDemoModeActive()) {
         return buildDemoCalendarWeek(weekDates);
@@ -55,7 +66,8 @@ export function useCalendarWeek(weekDates: Date[]) {
         .select('id, student_id, weekday, start_time, duration_minutes, lesson_type, notes, is_active, package_id, starts_on, paused_until, ends_on, interval_weeks, interval_anchor, created_at')
         .eq('is_active', true);
       if (coachId) recurringQuery.eq('coach_id', coachId);
-      const { data: recurring = [] } = await recurringQuery;
+      const { data: recurring = [], error: recurringError } = await recurringQuery;
+      throwIfError(recurringError, 'recurring slots');
       // Oldest slot first: at the same weekday/time, the older slot's tile
       // renders first, so a newer interleaved slot never covers it and its
       // off-cadence weeks stay open instead of duplicating the tile.
@@ -77,7 +89,8 @@ export function useCalendarWeek(weekDates: Date[]) {
         .is('student_id', null)
         .eq('is_available', true);
       if (coachId) openQuery.eq('coach_id', coachId);
-      const { data: openSpots = [] } = await openQuery;
+      const { data: openSpots = [], error: openError } = await openQuery;
+      throwIfError(openError, 'open spots');
 
       // ── concrete lessons in range (any student)
       const lessonsQuery = supabase
@@ -86,7 +99,8 @@ export function useCalendarWeek(weekDates: Date[]) {
         .gte('lesson_date', startDate)
         .lte('lesson_date', endDate);
       if (coachId) lessonsQuery.eq('coach_id', coachId);
-      const { data: lessons = [] } = await lessonsQuery;
+      const { data: lessons = [], error: lessonsError } = await lessonsQuery;
+      throwIfError(lessonsError, 'lessons');
       const movedKeys = await fetchMovedOccurrenceKeys((recurring || []) as any, startDate, endDate, coachId);
 
       // ── weekly attendance confirmations for this week's lessons
@@ -95,10 +109,15 @@ export function useCalendarWeek(weekDates: Date[]) {
       {
         const lessonIds = (lessons || []).map((l: any) => l.id).filter(Boolean);
         if (lessonIds.length > 0) {
-          const [{ data: confRows = [] }, { data: attRows = [] }] = await Promise.all([
+          const [
+            { data: confRows = [], error: confError },
+            { data: attRows = [], error: attError },
+          ] = await Promise.all([
             supabase.from('lesson_confirmations' as any).select('lesson_id, student_id, status').in('lesson_id', lessonIds),
             supabase.from('lesson_attendees').select('lesson_id, student_id').in('lesson_id', lessonIds),
           ]);
+          throwIfError(confError, 'lesson confirmations');
+          throwIfError(attError, 'lesson attendees');
           const attendeesByLesson = new Map<string, Set<string>>();
           (attRows || []).forEach((r: any) => {
             const s = attendeesByLesson.get(r.lesson_id) ?? new Set<string>();
@@ -132,7 +151,8 @@ export function useCalendarWeek(weekDates: Date[]) {
         .gte('block_date', startDate)
         .lte('block_date', endDate);
       if (coachId) blocksQuery.eq('coach_id', coachId);
-      const { data: blocks = [] } = await blocksQuery;
+      const { data: blocks = [], error: blocksError } = await blocksQuery;
+      throwIfError(blocksError, 'availability blocks');
 
       // ── paid tier (Stripe subs + manual plan overrides on profile)
       const tierStudentIds = [
@@ -152,10 +172,11 @@ export function useCalendarWeek(weekDates: Date[]) {
       );
       const profileById = new Map<string, any>();
       if (studentIds.length) {
-        const { data: profiles = [] } = await supabase
+        const { data: profiles = [], error: profilesError } = await supabase
           .from('profiles')
           .select('id, full_name, email')
           .in('id', studentIds);
+        throwIfError(profilesError, 'student profiles');
         (profiles || []).forEach((p: any) => profileById.set(p.id, p));
       }
 
@@ -176,10 +197,15 @@ export function useCalendarWeek(weekDates: Date[]) {
       );
       const pkgInfo = new Map<string, { ownerId: string | null; memberIds: string[] }>();
       if (pkgIds.length) {
-        const [{ data: pkgs = [] }, { data: members = [] }] = await Promise.all([
+        const [
+          { data: pkgs = [], error: pkgsError },
+          { data: members = [], error: membersError },
+        ] = await Promise.all([
           supabase.from('class_packages').select('id, user_id').in('id', pkgIds),
           supabase.from('package_members').select('package_id, student_id').in('package_id', pkgIds),
         ]);
+        throwIfError(pkgsError, 'packages');
+        throwIfError(membersError, 'package members');
         (pkgs || []).forEach((p: any) =>
           pkgInfo.set(p.id, { ownerId: p.user_id ?? null, memberIds: [] }),
         );
@@ -198,10 +224,11 @@ export function useCalendarWeek(weekDates: Date[]) {
           ),
         ).filter((id) => !profileById.has(id));
         if (extraIds.length) {
-          const { data: extraProfiles = [] } = await supabase
+          const { data: extraProfiles = [], error: extraProfilesError } = await supabase
             .from('profiles')
             .select('id, full_name, email')
             .in('id', extraIds);
+          throwIfError(extraProfilesError, 'package member profiles');
           (extraProfiles || []).forEach((p: any) => profileById.set(p.id, p));
         }
       }
@@ -299,6 +326,11 @@ export function useCalendarWeek(weekDates: Date[]) {
         return new Date(y, m - 1, d, 12, 0, 0).getDay();
       };
 
+      // Open tiles are only actionable today onwards (Cancún). A past week
+      // must not paint bookable/removable open spots.
+      const todayIso = getCancunToday();
+      const isPastDate = (iso: string) => iso < todayIso;
+
       // 1) Project recurring slots onto each date in the week
       const offWeek: Array<{ iso: string; r: any }> = [];
       for (const iso of dateList) {
@@ -395,10 +427,11 @@ export function useCalendarWeek(weekDates: Date[]) {
               });
               const isBlockedByExistingSlot = !!getSlotBlockedBy(t, map[iso] || []);
               const covering = findCoveringLesson(iso, t);
-              if (!hasOtherLesson && !isBlockedByExistingSlot && !covering) {
+              if (!hasOtherLesson && !isBlockedByExistingSlot && !covering && !isPastDate(iso)) {
                 map[iso].push({
                   id: `open-skip-${lessonHere.id}`,
                   kind: 'open',
+                  open_gap_reason: 'skipped_week',
                   date: iso,
                   start_time: t,
                   duration_minutes: skippedOpenDuration,
@@ -429,10 +462,11 @@ export function useCalendarWeek(weekDates: Date[]) {
               // so the coach or another student can claim it.
               const dur = r.duration_minutes ?? 60;
               const blockingSlot = getSlotBlockedBy(t, map[iso] || []);
-              if (!blockingSlot && !findCoveringLesson(iso, t)) {
+              if (!blockingSlot && !findCoveringLesson(iso, t) && !isPastDate(iso)) {
                 map[iso].push({
                   id: `open-rec-${r.id}-${iso}`,
                   kind: 'open',
+                  open_gap_reason: 'package_exhausted',
                   date: iso,
                   start_time: t,
                   duration_minutes: dur,
@@ -475,13 +509,14 @@ export function useCalendarWeek(weekDates: Date[]) {
 
       // 1b) Off-cadence weeks render as an open spot unless something else occupies the time.
       for (const { iso, r } of offWeek) {
-        if (!map[iso]) continue;
+        if (!map[iso] || isPastDate(iso)) continue;
         const t = String(r.start_time).slice(0, 5);
         if (getSlotBlockedBy(t, map[iso] || [])) continue;
         if (findCoveringLesson(iso, t)) continue;
         map[iso].push({
           id: `open-cad-${r.id}-${iso}`,
           kind: 'open',
+          open_gap_reason: 'off_cadence',
           date: iso,
           start_time: t,
           duration_minutes: r.duration_minutes ?? 60,
@@ -528,6 +563,7 @@ export function useCalendarWeek(weekDates: Date[]) {
 
       // 3) Project unclaimed open priority spots onto each date (weekly)
       for (const iso of dateList) {
+        if (isPastDate(iso)) continue;
         const wd = weekdayOf(iso);
         for (const o of openSpots || []) {
           // One-time open spots only render on their exact date; weekly ones project by weekday.

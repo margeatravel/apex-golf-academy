@@ -8,6 +8,7 @@ import { resolveStudentTiers } from './resolveStudentTiers';
 import { isDemoModeActive } from '@/contexts/DemoModeContext';
 import { buildDemoCalendarWeek } from '@/data/demoData';
 import { useAuth } from '@/contexts/AuthContext';
+import { getCancunToday } from '@/lib/cancunDate';
 
 /**
  * Aggregates the same five slot kinds as `useCalendarWeek` but spans an
@@ -22,6 +23,7 @@ export function useCalendarMonth(monthDates: Date[]) {
   return useQuery({
     queryKey: ['master-calendar-month', startDate, endDate, effectiveCoachId ?? user?.id, isDemoModeActive() ? 'demo' : 'live'],
     enabled: !!startDate && !!endDate && (isDemoModeActive() || !!(effectiveCoachId ?? user?.id)),
+    retry: 1,
     queryFn: async (): Promise<Record<string, SlotItem[]>> => {
       if (isDemoModeActive()) {
         return buildDemoCalendarWeek(monthDates);
@@ -61,8 +63,23 @@ export function useCalendarMonth(monthDates: Date[]) {
         .lte('block_date', endDate);
       if (coachId) blocksQuery.eq('coach_id', coachId);
 
-      const [{ data: recurring = [] }, { data: openSpots = [] }, { data: lessons = [] }, { data: blocks = [] }] =
-        await Promise.all([recurringQuery, openQuery, lessonsQuery, blocksQuery]);
+      const [
+        { data: recurring = [], error: recurringError },
+        { data: openSpots = [], error: openError },
+        { data: lessons = [], error: lessonsError },
+        { data: blocks = [], error: blocksError },
+      ] = await Promise.all([recurringQuery, openQuery, lessonsQuery, blocksQuery]);
+      // Surface load failures instead of painting an empty/free month.
+      for (const [err, what] of [
+        [recurringError, 'recurring slots'],
+        [openError, 'open spots'],
+        [lessonsError, 'lessons'],
+        [blocksError, 'availability blocks'],
+      ] as const) {
+        if (err) throw new Error(`Calendar failed to load (${what}): ${err.message}`);
+      }
+      const todayIso = getCancunToday();
+      const isPastDate = (iso: string) => iso < todayIso;
 
       // Paid tier (Stripe subs + manual plan overrides on profile)
       const tierStudentIds = [
@@ -155,10 +172,11 @@ export function useCalendarMonth(monthDates: Date[]) {
             if ((r as any).package_id && !allowedProjections.has(`${r.id}|${iso}`)) {
               const dur = r.duration_minutes ?? 60;
               const blockingSlot = getSlotBlockedBy(t, map[iso] || []);
-              if (!blockingSlot && !findCoveringLesson(iso, t)) {
+              if (!blockingSlot && !findCoveringLesson(iso, t) && !isPastDate(iso)) {
                 map[iso].push({
                   id: `open-rec-${r.id}-${iso}`,
                   kind: 'open',
+                  open_gap_reason: 'package_exhausted',
                   date: iso,
                   start_time: t,
                   duration_minutes: dur,
@@ -189,13 +207,14 @@ export function useCalendarMonth(monthDates: Date[]) {
 
       // Off-cadence weeks render as an open spot unless something else occupies the time.
       for (const { iso, r } of offWeek) {
-        if (!map[iso]) continue;
+        if (!map[iso] || isPastDate(iso)) continue;
         const t = String(r.start_time).slice(0, 5);
         if (getSlotBlockedBy(t, map[iso] || [])) continue;
         if (findCoveringLesson(iso, t)) continue;
         map[iso].push({
           id: `open-cad-${r.id}-${iso}`,
           kind: 'open',
+          open_gap_reason: 'off_cadence',
           date: iso,
           start_time: t,
           duration_minutes: r.duration_minutes ?? 60,
@@ -230,6 +249,7 @@ export function useCalendarMonth(monthDates: Date[]) {
 
       // open spots (skip if any non-open slot overlaps the open spot's time range)
       for (const iso of dateList) {
+        if (isPastDate(iso)) continue;
         const wd = weekdayOf(iso);
         for (const o of openSpots || []) {
           const specific = (o as any).specific_date as string | null | undefined;

@@ -23,7 +23,7 @@ interface Props {
  */
 export function MonthCalendarView({ anchor, onAnchorChange, onSelectDay }: Props) {
   const { dates, firstOfMonth } = useMemo(() => monthGridDates(anchor), [anchor]);
-  const { data: byDate = {}, isLoading } = useCalendarMonth(dates);
+  const { data: byDate = {}, isLoading, isError, error, refetch } = useCalendarMonth(dates);
 
   const monthLabel = firstOfMonth.toLocaleDateString('en-US', {
     month: 'long',
@@ -82,7 +82,22 @@ export function MonthCalendarView({ anchor, onAnchorChange, onSelectDay }: Props
         ))}
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-6 text-center space-y-3"
+        >
+          <p className="text-sm font-semibold text-red-200">
+            The calendar could not be loaded — this month is NOT necessarily free.
+          </p>
+          <p className="text-xs text-red-200/70">
+            {(error as Error)?.message || 'Unknown error'} Do not book from this screen until it loads.
+          </p>
+          <Button size="sm" variant="outline" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : isLoading ? (
         <div className="flex items-center justify-center py-12 text-[#F5F0E8]/70 text-sm">
           <Loader2 className="h-4 w-4 animate-spin mr-2" /> Loading month…
         </div>

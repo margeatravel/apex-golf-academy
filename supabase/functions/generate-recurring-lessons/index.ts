@@ -4,8 +4,13 @@
 //   then generate occurrences for NO_PACKAGE_WEEKS_AHEAD weeks ahead.
 // - Slots WITH a package_id generate exactly `classes_remaining` future occurrences
 //   (minus already-scheduled future lessons for that package), one per week.
-// Idempotent: skips if a lesson already exists for the same student at the same date+time.
-// Prunes excess auto-generated future lessons before regenerating so the queue tracks the package.
+// Idempotent + non-destructive: existing occurrences are KEPT in place (same
+// row id, confirmations, notes and Google event survive regeneration); only
+// missing occurrences are inserted, and only unprotected auto-generated
+// lessons that no longer match the schedule (moved/paused/ended/blocked or
+// duplicates) are pruned. Coach availability blocks are respected and every
+// insert carries the slot's coach_id explicitly (NULL would fall back to the
+// default coach via trigger).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const corsHeaders = {
@@ -20,6 +25,23 @@ const HARD_MAX_WEEKS = 104;
 // when the caller opts in (manual "Generate now"). Long horizon so the spot
 // stays populated until the admin cancels the recurring slot.
 const NO_PACKAGE_WEEKS_AHEAD = 104;
+// Legacy rows with coach_id NULL belong to the default coach (set_coach_id_default).
+const DEFAULT_COACH_ID = "13480fb4-e4d2-423c-b035-c65846b061fc";
+// Campo / Playing Lesson consume 2 package credits (computePackageCounts).
+const weightOf = (t?: string | null) =>
+  ["Campo", "Playing Lesson", "Field Lesson"].includes(t || "") ? 2 : 1;
+
+/** Paginated select (PostgREST caps at 1000 rows) for a query builder factory. */
+async function fetchAll(makeQuery: () => any): Promise<any[]> {
+  const rows: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await makeQuery().range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return rows;
+}
 
 function pad(n: number) {
   return n.toString().padStart(2, "0");
@@ -84,7 +106,8 @@ async function insertLessonAttendees(supabase: any, lessonId: string, attendeeId
   if (!lessonId || attendeeIds.length === 0) return;
   const { error } = await supabase
     .from("lesson_attendees")
-    .insert(attendeeIds.map((id) => ({ lesson_id: lessonId, student_id: id })));
+    .upsert(attendeeIds.map((id) => ({ lesson_id: lessonId, student_id: id })),
+      { onConflict: "lesson_id,student_id", ignoreDuplicates: true });
   if (error) console.error("[generate-recurring-lessons] lesson_attendees insert failed:", error);
 }
 
@@ -104,7 +127,8 @@ async function syncLessonAttendees(supabase: any, lessonId: string, attendeeIds:
   if (toAdd.length > 0) {
     const { error } = await supabase
       .from("lesson_attendees")
-      .insert(toAdd.map((id) => ({ lesson_id: lessonId, student_id: id })));
+      .upsert(toAdd.map((id) => ({ lesson_id: lessonId, student_id: id })),
+        { onConflict: "lesson_id,student_id", ignoreDuplicates: true });
     if (error) console.error("[generate-recurring-lessons] lesson_attendees sync insert failed:", error);
   }
   if (toRemove.length > 0) {
@@ -227,6 +251,16 @@ Deno.serve(async (req) => {
         );
       }
 
+      // Coach that owns the materialized lesson: slot's coach, else the
+      // student's assigned coach, else default. Never NULL (trigger stamps
+      // the default coach, silently reassigning another coach's lesson).
+      let slotCoachId: string = slot.coach_id ?? "";
+      if (!slotCoachId) {
+        const { data: prof } = await supabase
+          .from("profiles").select("assigned_coach_id").eq("id", slot.student_id).maybeSingle();
+        slotCoachId = (prof?.assigned_coach_id as string | null) ?? DEFAULT_COACH_ID;
+      }
+
       const timeStr =
         typeof slot.start_time === "string"
           ? slot.start_time.length >= 8
@@ -278,24 +312,24 @@ Deno.serve(async (req) => {
           !!pkg && pkg.is_active === true && pkg.is_paused !== true && pkg.is_archived !== true &&
           pkg.ar_status !== "draft";
         if (usable) {
-          const { count: allScheduledCount } = await supabase
+          const linked = await fetchAll(() => supabase
             .from("lessons")
-            .select("id", { count: "exact", head: true })
-            .eq("package_id", pkgId)
-            .eq("status", "scheduled")
-            .eq("skipped", false);
-          const { count: completedCount } = await supabase
-            .from("lessons")
-            .select("id", { count: "exact", head: true })
-            .eq("package_id", pkgId)
-            .in("status", ["completed", "no_show"]);
+            .select("lesson_type, status, lesson_date, skipped")
+            .eq("package_id", pkgId));
           // Capacity is the package SIZE (mirror of computePackageCounts);
           // the persisted classes_remaining can lag behind and must not decide.
+          // Weighted: Campo/Playing Lesson = 2 credits.
           const totalCapacity = (pkg!.package_size ?? 0) > 0
             ? (pkg!.package_size ?? 0)
             : (pkg!.classes_remaining ?? 0) + (pkg!.classes_used ?? 0);
-          const used = (allScheduledCount ?? 0) + (completedCount ?? 0);
-          usable = totalCapacity - used > 0;
+          const todayM = fmtDate(new Date(Date.now() - 5 * 60 * 60 * 1000));
+          let used = 0;
+          for (const l of linked) {
+            if (l.skipped) continue;
+            if (l.status === "completed" || l.status === "no_show") used += weightOf(l.lesson_type);
+            else if (l.status === "scheduled" && String(l.lesson_date) >= todayM) used += weightOf(l.lesson_type);
+          }
+          usable = totalCapacity - used >= weightOf(slot.lesson_type);
         }
         if (!usable) pkgId = null;
       }
@@ -304,18 +338,36 @@ Deno.serve(async (req) => {
       // occupies this time — don't materialize on top of it. The bulk
       // generator below applies the same rule, so a projected occurrence
       // on a collision week stays a projection of the slot that owns it.
-      if (slot.coach_id) {
+      {
         const matStart = timeToMinutes(timeStr);
         const matEnd = matStart + effectiveDurationMinutes(slot.duration_minutes, slot.lesson_type);
+        // Coach availability blocks (vacations etc.) apply to materializing too.
+        const { data: dayBlocks, error: blockErr } = await supabase
+          .from("coach_availability_blocks")
+          .select("start_time, end_time, coach_id")
+          .eq("block_date", materializeDate);
+        if (blockErr) throw blockErr;
+        const blockedHit = (dayBlocks ?? []).some((b: any) => {
+          if ((b.coach_id ?? DEFAULT_COACH_ID) !== slotCoachId) return false;
+          if (!b.start_time && !b.end_time) return true;
+          return b.start_time && b.end_time &&
+            intervalsOverlap(matStart, matEnd, timeToMinutes(b.start_time), timeToMinutes(b.end_time));
+        });
+        if (blockedHit) {
+          return new Response(
+            JSON.stringify({ ok: false, error: "Fecha bloqueada" }),
+            { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 409 },
+          );
+        }
         const { data: clash, error: clashErr } = await supabase
           .from("lessons")
-          .select("lesson_time, duration_minutes, lesson_type")
-          .eq("coach_id", slot.coach_id)
+          .select("lesson_time, duration_minutes, lesson_type, coach_id")
           .eq("lesson_date", materializeDate)
-          .neq("status", "cancelled")
+          .not("status", "in", "(cancelled,no_show)")
           .eq("skipped", false);
         if (clashErr) throw clashErr;
         const clashHit = (clash ?? []).some((l: any) => {
+          if ((l.coach_id ?? DEFAULT_COACH_ID) !== slotCoachId) return false;
           const s = timeToMinutes(String(l.lesson_time));
           const e = s + effectiveDurationMinutes(l.duration_minutes, l.lesson_type);
           return intervalsOverlap(matStart, matEnd, s, e);
@@ -332,6 +384,7 @@ Deno.serve(async (req) => {
         .from("lessons")
         .insert({
           student_id: slot.student_id,
+          coach_id: slotCoachId,
           lesson_date: materializeDate,
           lesson_time: timeStr,
           duration_minutes: slot.duration_minutes ?? 60,
@@ -440,6 +493,9 @@ Deno.serve(async (req) => {
     let skipped = 0;
     let capped = 0;
     let pruned = 0;
+    let kept = 0;
+    let blockedCount = 0;
+    let keptProtected = 0;
     let noPackageGenerated = 0;
     const exhaustedPackages = new Set<string>();
 
@@ -447,45 +503,73 @@ Deno.serve(async (req) => {
     // decision. Generation may stop when that package has no capacity, but it
     // must never repoint or clear recurring_lesson_slots.package_id.
 
-    // ── Step 1: Reset auto-generated future occurrences for active slots ──
-    // We delete every auto-generated, non-skipped, future scheduled lesson that
-    // came from one of the active recurring slots. Step 2 then regenerates them
-    // in date order so today / near-term always wins the package cap over
-    // farther-out occurrences. We preserve:
-    //   - skipped lessons (admin overrides)
-    //   - manual lessons (auto_generated = false)
-    //   - lessons from inactive / removed slots (so we don't surprise-delete)
-    // Only reset slots we're about to regenerate. Otherwise a no-package
-    // generate-skip would wipe lessons we don't intend to recreate.
+    // ── Step 1: Preload existing occurrences (NO destructive reset) ──
+    // The old reset deleted every future auto-generated lesson and recreated
+    // it with a new id, losing confirmations (cascade), Google event ids and
+    // notes, and leaving the calendar empty if the run died halfway. Now:
+    // existing occurrences are kept in place, only missing ones are inserted
+    // (Step 2), and only unprotected auto-generated lessons that no longer
+    // match the schedule are pruned at the end (Step 3).
     const slotsToProcess = (slots ?? []).filter(
       (s: any) =>
         s.no_package_intentional !== true &&
         (s.package_id || includeNoPackage),
     );
-    const resetSlotIds = slotsToProcess.map((s: any) => s.id).filter(Boolean);
-    if (resetSlotIds.length > 0) {
-      const { data: toReset, error: resetSelErr } = await supabase
-        .from("lessons")
-        .select("id")
-        .in("recurring_slot_id", resetSlotIds)
-        .eq("status", "scheduled")
-        .eq("auto_generated", true)
-        .eq("skipped", false)
-        .gte("lesson_date", todayStr);
-      if (resetSelErr) throw resetSelErr;
-      const ids = (toReset ?? []).map((l: any) => l.id);
-      if (ids.length > 0) {
-        const { error: delErr } = await supabase
-          .from("lessons")
-          .delete()
-          .in("id", ids);
-        if (delErr) {
-          console.error("[generate-recurring-lessons] reset error:", delErr);
-        } else {
-          pruned += ids.length;
+    // Resolve each slot's coach once: slot coach → student's assigned coach
+    // → default. Inserts must carry it explicitly.
+    const coachBySlot = new Map<string, string>();
+    {
+      const needAssigned = (slotsToProcess as any[]).filter((s: any) => !s.coach_id);
+      const assignedByStudent = new Map<string, string>();
+      if (needAssigned.length > 0) {
+        const ids = Array.from(new Set(needAssigned.map((s: any) => s.student_id)));
+        const { data: profs } = await supabase
+          .from("profiles").select("id, assigned_coach_id").in("id", ids);
+        for (const pr of profs ?? []) {
+          if (pr.assigned_coach_id) assignedByStudent.set(pr.id, pr.assigned_coach_id);
         }
       }
+      for (const s of slotsToProcess as any[]) {
+        coachBySlot.set(s.id, s.coach_id ?? assignedByStudent.get(s.student_id) ?? DEFAULT_COACH_ID);
+      }
     }
+    const processSlotIds = slotsToProcess.map((s: any) => s.id).filter(Boolean);
+    const existingOccurrences: any[] = processSlotIds.length > 0
+      ? await fetchAll(() => supabase
+          .from("lessons")
+          .select("id, recurring_slot_id, student_id, coach_id, lesson_date, lesson_time, duration_minutes, lesson_type, status, skipped, auto_generated, package_id, coach_notes, student_notes, google_calendar_event_id, coach_google_event_id")
+          .in("recurring_slot_id", processSlotIds)
+          .gte("lesson_date", todayStr)
+          .order("lesson_date", { ascending: true }))
+      : [];
+    // Occurrence lookup by slot + Mon–Sun week (an occurrence moved within
+    // its week still counts as that week's occurrence).
+    const occBySlotWeek = new Map<string, any[]>();
+    for (const l of existingOccurrences) {
+      const key = `${l.recurring_slot_id}|${mondayOf(String(l.lesson_date))}`;
+      const arr = occBySlotWeek.get(key) ?? [];
+      arr.push(l);
+      occBySlotWeek.set(key, arr);
+    }
+    // Protected lessons are never pruned: confirmed/declined by the student,
+    // carrying notes, or synced to Google Calendar.
+    const confirmedLessonIds = new Set<string>();
+    {
+      const ids = existingOccurrences.map((l: any) => l.id);
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data: confs } = await supabase
+          .from("lesson_confirmations")
+          .select("lesson_id")
+          .in("lesson_id", ids.slice(i, i + 200));
+        for (const c of confs ?? []) confirmedLessonIds.add(c.lesson_id);
+      }
+    }
+    const isProtected = (l: any): boolean =>
+      confirmedLessonIds.has(l.id) ||
+      !!(l.coach_notes && String(l.coach_notes).trim()) ||
+      !!(l.student_notes && String(l.student_notes).trim()) ||
+      !!l.google_calendar_event_id || !!l.coach_google_event_id;
+    const desiredLessonIds = new Set<string>();
 
     // ── Step 2: Generate new lessons, processing candidates in date order ──
     // Expand each slot week-by-week. Slots without a package generate nothing.
@@ -621,20 +705,19 @@ Deno.serve(async (req) => {
     // lessons from slots this run didn't regenerate included) so the check
     // below sees them; lessons inserted by this run are added as we go.
     const occupiedByCoach = new Map<string, { dateStr: string; startMin: number; endMin: number }[]>();
+    const maxCandidateDate = candidates.length > 0 ? candidates[candidates.length - 1].dateStr : todayStr;
     {
-      const maxDate = candidates.length > 0 ? candidates[candidates.length - 1].dateStr : todayStr;
-      const coachIds = Array.from(new Set((slotsToProcess as any[]).map((s: any) => s.coach_id).filter(Boolean)));
-      if (coachIds.length > 0 && maxDate >= todayStr) {
-        const { data: occLessons, error: occErr } = await supabase
+      const coachIds = Array.from(new Set(Array.from(coachBySlot.values())));
+      if (coachIds.length > 0 && maxCandidateDate >= todayStr) {
+        const occLessons = await fetchAll(() => supabase
           .from("lessons")
           .select("lesson_date, lesson_time, duration_minutes, lesson_type, coach_id")
           .in("coach_id", coachIds)
           .gte("lesson_date", todayStr)
-          .lte("lesson_date", maxDate)
-          .neq("status", "cancelled")
-          .eq("skipped", false);
-        if (occErr) throw occErr;
-        for (const l of (occLessons ?? []) as any[]) {
+          .lte("lesson_date", maxCandidateDate)
+          .not("status", "in", "(cancelled,no_show)")
+          .eq("skipped", false));
+        for (const l of occLessons as any[]) {
           const d = String(l.lesson_date).substring(0, 10);
           const sMin = timeToMinutes(String(l.lesson_time));
           const arr = occupiedByCoach.get(String(l.coach_id)) ?? [];
@@ -655,6 +738,48 @@ Deno.serve(async (req) => {
       occupiedByCoach.set(coachId, arr);
     };
 
+    // ── Coach availability blocks (vacations / blocked dates) ──
+    // Previously never consulted: lessons were generated on 25 Dec, 1/8/9/10
+    // Jan etc. Full-day block = both times NULL; partial = overlap window.
+    // coach_id NULL = default coach (legacy rows).
+    const blocksByCoachDate = new Map<string, Array<[number, number] | null>>();
+    if (maxCandidateDate >= todayStr) {
+      const blockRows = await fetchAll(() => supabase
+        .from("coach_availability_blocks")
+        .select("block_date, start_time, end_time, coach_id")
+        .gte("block_date", todayStr)
+        .lte("block_date", maxCandidateDate));
+      for (const b of blockRows as any[]) {
+        const key = `${b.coach_id ?? DEFAULT_COACH_ID}|${String(b.block_date).substring(0, 10)}`;
+        const arr = blocksByCoachDate.get(key) ?? [];
+        arr.push(!b.start_time && !b.end_time
+          ? null
+          : [timeToMinutes(String(b.start_time)), timeToMinutes(String(b.end_time))]);
+        blocksByCoachDate.set(key, arr);
+      }
+    }
+    const isBlocked = (coachId: string, dateStr: string, startMin: number, endMin: number): boolean => {
+      const arr = blocksByCoachDate.get(`${coachId}|${dateStr}`) ?? [];
+      return arr.some((r) => r === null || intervalsOverlap(startMin, endMin, r[0], r[1]));
+    };
+
+    // Student's own lessons in range (dedupe: same student+date+time).
+    const studentDateTime = new Set<string>();
+    {
+      const studentIds = Array.from(new Set((slotsToProcess as any[]).map((s: any) => s.student_id).filter(Boolean)));
+      if (studentIds.length > 0 && maxCandidateDate >= todayStr) {
+        const rows = await fetchAll(() => supabase
+          .from("lessons")
+          .select("student_id, lesson_date, lesson_time")
+          .in("student_id", studentIds)
+          .gte("lesson_date", todayStr)
+          .lte("lesson_date", maxCandidateDate));
+        for (const l of rows as any[]) {
+          studentDateTime.add(`${l.student_id}|${String(l.lesson_date).substring(0, 10)}|${String(l.lesson_time).substring(0, 5)}`);
+        }
+      }
+    }
+
     // Per-package remaining cap, lazily loaded.
     const packageCap = new Map<string, number>(); // remaining slots we can still create
     const packageDead = new Set<string>(); // inactive / zero-remaining packages
@@ -672,40 +797,25 @@ Deno.serve(async (req) => {
         packageDead.add(pkgId);
         return 0;
       }
-      const { count: scheduledCount, error: cntErr } = await supabase
+      // Weighted usage (Campo/Playing = 2), same criterion as
+      // computePackageCounts: completed/no_show + future scheduled.
+      // Existing kept occurrences already count here, so the cap below is
+      // exactly the budget for NEW inserts in this run.
+      const linked = await fetchAll(() => supabase
         .from("lessons")
-        .select("id", { count: "exact", head: true })
-        .eq("package_id", pkgId)
-        .eq("status", "scheduled")
-        .eq("skipped", false)
-        .gte("lesson_date", todayStr);
-      if (cntErr) throw cntErr;
-      // Count ALL scheduled lessons (past+future) and completed lessons against
-      // the package's total capacity. Never let scheduled+completed exceed
-      // classes_remaining + classes_used.
-      const { count: allScheduledCount, error: allSchedErr } = await supabase
-        .from("lessons")
-        .select("id", { count: "exact", head: true })
-        .eq("package_id", pkgId)
-        .eq("status", "scheduled")
-        .eq("skipped", false)
-        .gte("lesson_date", todayStr);
-      if (allSchedErr) throw allSchedErr;
-      const { count: completedCount, error: doneErr } = await supabase
-        .from("lessons")
-        .select("id", { count: "exact", head: true })
-        .eq("package_id", pkgId)
-        .in("status", ["completed", "no_show"]);
-      if (doneErr) throw doneErr;
-      // Capacity = package SIZE − (all scheduled + completed/no_show), the
-      // same per-package formula computePackageCounts uses on the client.
-      // The stale classes_remaining column is no longer the gate — it is what
-      // made an older package with free classes look exhausted so new lessons
-      // rolled into the newest package.
+        .select("lesson_type, status, lesson_date, skipped")
+        .eq("package_id", pkgId));
+      let used = 0;
+      for (const l of linked as any[]) {
+        if (l.skipped) continue;
+        if (l.status === "completed" || l.status === "no_show") used += weightOf(l.lesson_type);
+        else if (l.status === "scheduled" && String(l.lesson_date) >= todayStr) used += weightOf(l.lesson_type);
+      }
+      // Capacity = package SIZE; the stale classes_remaining column is not
+      // the gate (it made older packages with free classes look exhausted).
       const totalCapacity = (pkg.package_size ?? 0) > 0
         ? (pkg.package_size ?? 0)
         : (pkg.classes_remaining ?? 0) + (pkg.classes_used ?? 0);
-      const used = (allScheduledCount ?? 0) + (completedCount ?? 0);
       const cap = Math.max(totalCapacity - used, 0);
       packageCap.set(pkgId, cap);
       return cap;
@@ -719,15 +829,21 @@ Deno.serve(async (req) => {
       if (studentPackageQueue.has(studentId)) {
         return studentPackageQueue.get(studentId)!;
       }
-      const { data: pkgs, error: qErr } = await supabase
+      const { data: memberships } = await supabase
+        .from("package_members").select("package_id").eq("student_id", studentId);
+      const memberIds = (memberships ?? []).map((m: any) => m.package_id);
+      let pq = supabase
         .from("class_packages")
         .select("id")
-        .eq("user_id", studentId)
         .eq("is_active", true)
         .eq("is_paused", false)
         .eq("is_archived", false)
         .neq("ar_status", "draft")
         .order("created_at", { ascending: true });
+      pq = memberIds.length
+        ? pq.or(`user_id.eq.${studentId},id.in.(${memberIds.join(",")})`)
+        : pq.eq("user_id", studentId);
+      const { data: pkgs, error: qErr } = await pq;
       if (qErr) {
         console.error("[generate-recurring-lessons] queue error:", qErr);
         studentPackageQueue.set(studentId, []);
@@ -741,6 +857,7 @@ Deno.serve(async (req) => {
     async function nextAvailablePackage(
       studentId: string,
       currentPkgId: string | null,
+      neededWeight = 1,
     ): Promise<string | null> {
       const queue = await getStudentQueue(studentId);
       // Ensure current pkg is in the queue (it may be the slot's linked pkg
@@ -754,14 +871,54 @@ Deno.serve(async (req) => {
       // an older one still had classes ("Agendadas de más").
       for (const id of ordered) {
         const cap = await loadCap(id);
-        if (cap !== null && cap > 0) return id;
-        if (cap === 0) exhaustedPackages.add(id);
+        if (cap !== null && cap >= neededWeight) return id;
+        if (cap !== null && cap < neededWeight) exhaustedPackages.add(id);
       }
       return null;
     }
 
     for (const c of candidates) {
       const { slot, dateStr, timeStr } = c;
+      const coachId = coachBySlot.get(slot.id) ?? DEFAULT_COACH_ID;
+      const candStart = timeToMinutes(timeStr);
+      const candEnd = candStart + effectiveDurationMinutes(c.duration, c.lessonType);
+
+      // 1) Existing occurrence for this slot that week → keep it in place
+      //    (id, confirmations, notes, Google event all survive). A
+      //    cancelled/skipped occurrence is an explicit exception: never
+      //    resurrect it. An unprotected occurrence that now falls on a
+      //    blocked date is left for the prune step; a protected one stays.
+      const weekOcc = occBySlotWeek.get(`${slot.id}|${mondayOf(dateStr)}`) ?? [];
+      if (weekOcc.length > 0) {
+        const primary = weekOcc.find((l: any) => l.status === "scheduled" && !l.skipped) ?? weekOcc[0];
+        if (primary.status === "scheduled" && !primary.skipped) {
+          if (isBlocked(coachId, dateStr, candStart, candEnd) && !isProtected(primary)) {
+            blockedCount++;
+            continue; // not desired → pruned in Step 3
+          }
+          desiredLessonIds.add(primary.id);
+          await syncLessonAttendees(supabase, primary.id, slotAttendeeIds(slot));
+          kept++;
+        } else {
+          desiredLessonIds.add(primary.id);
+          skipped++;
+        }
+        continue;
+      }
+
+      // 2) Student already has a lesson that date+time (manual or other slot).
+      if (studentDateTime.has(`${slot.student_id}|${dateStr}|${timeStr.substring(0, 5)}`)) {
+        skipped++;
+        continue;
+      }
+
+      // 3) Coach availability block (vacation / blocked date): no lesson,
+      //    no package consumption.
+      if (isBlocked(coachId, dateStr, candStart, candEnd)) {
+        blockedCount++;
+        continue;
+      }
+
       let pkgId: string | null = c.packageId;
 
       // For package-linked slots, enforce remaining capacity — rolling
@@ -770,9 +927,9 @@ Deno.serve(async (req) => {
       // consumed in created_at order.
       if (pkgId && slot.student_id) {
         const cap = await loadCap(pkgId);
-        if (cap === null || cap <= 0) {
-          if (cap === 0) exhaustedPackages.add(pkgId);
-          const next = await nextAvailablePackage(slot.student_id, pkgId);
+        if (cap === null || cap < weightOf(c.lessonType)) {
+          if (cap !== null && cap < weightOf(c.lessonType)) exhaustedPackages.add(pkgId);
+          const next = await nextAvailablePackage(slot.student_id, pkgId, weightOf(c.lessonType));
           if (!next) {
             capped++;
             continue;
@@ -785,7 +942,7 @@ Deno.serve(async (req) => {
       // override) also consume package capacity: only create the lesson while
       // a counting package still has free classes.
       if (!pkgId && slot.student_id && c.noPkgIntentional !== true) {
-        const next = await nextAvailablePackage(slot.student_id, null);
+        const next = await nextAvailablePackage(slot.student_id, null, weightOf(c.lessonType));
         if (!next) {
           capped++;
           continue;
@@ -796,54 +953,31 @@ Deno.serve(async (req) => {
       // Interleave guard: another lesson (any student, same coach) already
       // occupies this time — the older slot keeps the week, this candidate
       // is skipped without consuming package capacity.
-      const candStart = timeToMinutes(timeStr);
-      const candEnd = candStart + effectiveDurationMinutes(c.duration, c.lessonType);
-      if (isOccupied(slot.coach_id ?? null, dateStr, candStart, candEnd)) {
+      if (isOccupied(coachId, dateStr, candStart, candEnd)) {
         skipped++;
         continue;
       }
 
-      const { data: existing, error: existsErr } = await supabase
-        .from("lessons")
-        .select("id")
-        .eq("student_id", slot.student_id)
-        .eq("lesson_date", dateStr)
-        .eq("lesson_time", timeStr)
-        .limit(1);
-      if (existsErr) throw existsErr;
-
-      if (existing && existing.length > 0) {
-        await syncLessonAttendees(supabase, existing[0].id, slotAttendeeIds(slot));
-        skipped++;
-        continue;
-      }
-
-      // Also skip if ANY lesson already exists for this slot on this date —
-      // regardless of time. This covers single-occurrence edits where an admin
-      // moved that day's lesson to a different time (auto_generated=false).
-      // Without this, the generator would insert a fresh lesson at the slot's
-      // original time, duplicating the occurrence.
-      // Same for an occurrence moved to another day of the same Mon–Sun week.
-      const _d = new Date(`${dateStr}T12:00:00Z`);
-      const _off = (_d.getUTCDay() + 6) % 7;
-      const _mon = new Date(_d.getTime() - _off * 86400000).toISOString().slice(0, 10);
-      const _sun = new Date(_d.getTime() + (6 - _off) * 86400000).toISOString().slice(0, 10);
-      const { data: sameDayForSlot, error: sameDayErr } = await supabase
+      // Last-moment dedupe re-check: a concurrent run may have inserted this
+      // occurrence after our preload. (A hard guarantee needs a DB unique
+      // index on (recurring_slot_id, lesson_date) / advisory lock — pending
+      // migration; this narrows the race to the insert itself.)
+      const { data: raceCheck, error: raceErr } = await supabase
         .from("lessons")
         .select("id")
         .eq("recurring_slot_id", slot.id)
-        .gte("lesson_date", _mon)
-        .lte("lesson_date", _sun)
+        .eq("lesson_date", dateStr)
         .limit(1);
-      if (sameDayErr) throw sameDayErr;
-      if (sameDayForSlot && sameDayForSlot.length > 0) {
-        await syncLessonAttendees(supabase, sameDayForSlot[0].id, slotAttendeeIds(slot));
-        skipped++;
+      if (raceErr) throw raceErr;
+      if (raceCheck && raceCheck.length > 0) {
+        desiredLessonIds.add(raceCheck[0].id);
+        kept++;
         continue;
       }
 
       const { data: insertedRow, error: insErr } = await supabase.from("lessons").insert({
         student_id: slot.student_id,
+        coach_id: coachId,
         lesson_date: dateStr,
         lesson_time: timeStr,
         duration_minutes: c.duration,
@@ -855,17 +989,46 @@ Deno.serve(async (req) => {
         currency: "MXN",
       }).select("id").single();
       if (insErr) {
+        // Unique-violation from a concurrent run = already generated.
+        if ((insErr as any).code === "23505") { kept++; continue; }
         console.error("[generate-recurring-lessons] insert error:", insErr);
         continue;
       }
+      desiredLessonIds.add(insertedRow.id);
+      studentDateTime.add(`${slot.student_id}|${dateStr}|${timeStr.substring(0, 5)}`);
       await insertLessonAttendees(supabase, insertedRow.id, slotAttendeeIds(slot));
-      markOccupied(slot.coach_id ?? null, dateStr, candStart, candEnd);
+      markOccupied(coachId, dateStr, candStart, candEnd);
       inserted++;
       if (pkgId) {
         const cur = packageCap.get(pkgId) ?? 0;
-        packageCap.set(pkgId, cur - 1);
+        packageCap.set(pkgId, cur - weightOf(c.lessonType));
       } else {
         noPackageGenerated++;
+      }
+    }
+
+    // ── Step 3: Prune only what no longer matches ──
+    // Auto-generated, scheduled, non-skipped future lessons of processed
+    // slots that are not a desired occurrence (schedule moved/paused/ended,
+    // blocked date, duplicate) are deleted — UNLESS protected (confirmed,
+    // notes, Google-synced), which are kept and reported. Manual lessons and
+    // cancelled/skipped exceptions are never touched.
+    {
+      const toPrune: string[] = [];
+      for (const l of existingOccurrences as any[]) {
+        if (desiredLessonIds.has(l.id)) continue;
+        if (l.status !== "scheduled" || l.skipped || l.auto_generated !== true) continue;
+        if (isProtected(l)) { keptProtected++; continue; }
+        toPrune.push(l.id);
+      }
+      for (let i = 0; i < toPrune.length; i += 200) {
+        const chunk = toPrune.slice(i, i + 200);
+        const { error: delErr } = await supabase.from("lessons").delete().in("id", chunk);
+        if (delErr) {
+          console.error("[generate-recurring-lessons] prune error:", delErr);
+        } else {
+          pruned += chunk.length;
+        }
       }
     }
 
@@ -874,9 +1037,12 @@ Deno.serve(async (req) => {
         ok: true,
         slots_processed: slots?.length ?? 0,
         inserted,
+        kept,
         skipped,
         capped,
+        blocked: blockedCount,
         pruned,
+        kept_protected: keptProtected,
         no_package_generated: noPackageGenerated,
         slots_repointed: 0,
         promoted_moves: promotedMoves,

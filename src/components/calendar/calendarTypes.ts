@@ -46,8 +46,22 @@ export interface SlotItem {
    * tiles. confirmed === total → all confirmed; 0 → nobody answered yet.
    */
   confirmation?: { confirmed: number; total: number } | null;
+  /**
+   * Set when an 'open' tile is NOT a real open spot (fixed_schedule_slots)
+   * but a one-week gap in someone's fixed schedule: that week was skipped,
+   * falls outside their cadence, or their package ran out. Such a gap can
+   * only be booked as a one-time lesson — it must never offer "edit /
+   * remove open spot", because there is no open-spot row to edit and
+   * deleting would destroy the student's whole recurring slot.
+   */
+  open_gap_reason?: 'skipped_week' | 'off_cadence' | 'package_exhausted' | null;
   /** Original source row, for downstream actions/edits. */
   raw?: any;
+}
+
+/** True for open tiles derived from a fixed schedule gap (see open_gap_reason). */
+export function isDerivedOpenGap(slot: Pick<SlotItem, 'kind' | 'open_gap_reason' | 'raw'>): boolean {
+  return slot.kind === 'open' && (!!slot.open_gap_reason || !slot.raw?.open);
 }
 
 /** Short label rendered on tiles next to the student name for paid subs. */
