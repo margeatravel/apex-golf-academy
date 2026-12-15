@@ -86,10 +86,20 @@ export function useCalendarMonth(monthDates: Date[]) {
         ...(recurring || []).map((r: any) => r.student_id),
         ...(lessons || []).map((l: any) => l.student_id),
       ].filter(Boolean) as string[];
-      const { hasPaidSub, tierOf } = await resolveStudentTiers(tierStudentIds);
+      let hasPaidSub = (_sid: string | null | undefined) => false;
+      let tierOf = (_sid: string | null | undefined): any => null;
+      try {
+        ({ hasPaidSub, tierOf } = await resolveStudentTiers(tierStudentIds));
+      } catch (e) { console.warn('Calendar student tiers failed:', e); }
 
-      const allowedProjections = await buildProjectionBudget((recurring || []) as any);
-      const movedKeys = await fetchMovedOccurrenceKeys((recurring || []) as any, startDate, endDate, coachId);
+      let allowedProjections: Set<string> | null = null;
+      try {
+        allowedProjections = await buildProjectionBudget((recurring || []) as any);
+      } catch (e) { console.warn('Calendar projection budget failed:', e); }
+      let movedKeys = new Set<string>();
+      try {
+        movedKeys = await fetchMovedOccurrenceKeys((recurring || []) as any, startDate, endDate, coachId);
+      } catch (e) { console.warn('Calendar moved-occurrences failed:', e); }
 
       const lessonAt = new Map<string, any>();
       (lessons || []).forEach((l: any) => {
@@ -169,7 +179,7 @@ export function useCalendarMonth(monthDates: Date[]) {
             }
             lessonAt.delete(`${iso}|${t}`);
           } else {
-            if ((r as any).package_id && !allowedProjections.has(`${r.id}|${iso}`)) {
+            if ((r as any).package_id && allowedProjections && !allowedProjections.has(`${r.id}|${iso}`)) {
               const dur = r.duration_minutes ?? 60;
               const blockingSlot = getSlotBlockedBy(t, map[iso] || []);
               if (!blockingSlot && !findCoveringLesson(iso, t) && !isPastDate(iso)) {

@@ -21,6 +21,16 @@ function throwIfError(error: { message?: string } | null | undefined, what: stri
 }
 
 /**
+ * Enrichment queries (confirmations, attendees, tiers, packages, names)
+ * must never blank the whole calendar: if one fails (e.g. a missing table
+ * grant), log it and render the core schedule without that decoration.
+ * Only the core sources above throw.
+ */
+function warnIfError(error: { message?: string } | null | undefined, what: string) {
+  if (error) console.warn(`Calendar enrichment failed (${what}): ${error.message ?? 'unknown error'}`);
+}
+
+/**
  * Aggregates all sources of truth for the Master Calendar within a date range:
  *  - recurring_lesson_slots  → fixed weekly slots (projected onto each date)
  *  - lessons (any student)   → realized one-time bookings, plus skipped flags
@@ -78,9 +88,13 @@ export function useCalendarWeek(weekDates: Date[]) {
       );
 
       // ── per-package projection budget (stops projecting once package runs out)
-      const allowedProjections = await buildProjectionBudget(
-        (recurring || []) as any,
-      );
+      let allowedProjections: Set<string> | null = null;
+      try {
+        allowedProjections = await buildProjectionBudget((recurring || []) as any);
+      } catch (e) {
+        // Budget unknown: render package slots as fixed, never as open.
+        console.warn('Calendar projection budget failed:', e);
+      }
 
       // ── unclaimed open priority spots (weekly recurring openings)
       const openQuery = supabase
@@ -101,7 +115,10 @@ export function useCalendarWeek(weekDates: Date[]) {
       if (coachId) lessonsQuery.eq('coach_id', coachId);
       const { data: lessons = [], error: lessonsError } = await lessonsQuery;
       throwIfError(lessonsError, 'lessons');
-      const movedKeys = await fetchMovedOccurrenceKeys((recurring || []) as any, startDate, endDate, coachId);
+      let movedKeys = new Set<string>();
+      try {
+        movedKeys = await fetchMovedOccurrenceKeys((recurring || []) as any, startDate, endDate, coachId);
+      } catch (e) { console.warn('Calendar moved-occurrences failed:', e); }
 
       // ── weekly attendance confirmations for this week's lessons
       // (lesson_confirmations: one row per attendee per lesson).
@@ -116,8 +133,8 @@ export function useCalendarWeek(weekDates: Date[]) {
             supabase.from('lesson_confirmations' as any).select('lesson_id, student_id, status').in('lesson_id', lessonIds),
             supabase.from('lesson_attendees').select('lesson_id, student_id').in('lesson_id', lessonIds),
           ]);
-          throwIfError(confError, 'lesson confirmations');
-          throwIfError(attError, 'lesson attendees');
+          warnIfError(confError, 'lesson confirmations');
+          warnIfError(attError, 'lesson attendees');
           const attendeesByLesson = new Map<string, Set<string>>();
           (attRows || []).forEach((r: any) => {
             const s = attendeesByLesson.get(r.lesson_id) ?? new Set<string>();
@@ -159,7 +176,11 @@ export function useCalendarWeek(weekDates: Date[]) {
         ...(recurring || []).map((r: any) => r.student_id),
         ...(lessons || []).map((l: any) => l.student_id),
       ].filter(Boolean) as string[];
-      const { hasPaidSub, tierOf } = await resolveStudentTiers(tierStudentIds);
+      let hasPaidSub = (_sid: string | null | undefined) => false;
+      let tierOf = (_sid: string | null | undefined): any => null;
+      try {
+        ({ hasPaidSub, tierOf } = await resolveStudentTiers(tierStudentIds));
+      } catch (e) { console.warn('Calendar student tiers failed:', e); }
 
       // ── student profiles (for names)
       const studentIds = Array.from(
@@ -176,7 +197,7 @@ export function useCalendarWeek(weekDates: Date[]) {
           .from('profiles')
           .select('id, full_name, email')
           .in('id', studentIds);
-        throwIfError(profilesError, 'student profiles');
+        warnIfError(profilesError, 'student profiles');
         (profiles || []).forEach((p: any) => profileById.set(p.id, p));
       }
 
@@ -204,8 +225,8 @@ export function useCalendarWeek(weekDates: Date[]) {
           supabase.from('class_packages').select('id, user_id').in('id', pkgIds),
           supabase.from('package_members').select('package_id, student_id').in('package_id', pkgIds),
         ]);
-        throwIfError(pkgsError, 'packages');
-        throwIfError(membersError, 'package members');
+        warnIfError(pkgsError, 'packages');
+        warnIfError(membersError, 'package members');
         (pkgs || []).forEach((p: any) =>
           pkgInfo.set(p.id, { ownerId: p.user_id ?? null, memberIds: [] }),
         );
@@ -228,16 +249,19 @@ export function useCalendarWeek(weekDates: Date[]) {
             .from('profiles')
             .select('id, full_name, email')
             .in('id', extraIds);
-          throwIfError(extraProfilesError, 'package member profiles');
+          warnIfError(extraProfilesError, 'package member profiles');
           (extraProfiles || []).forEach((p: any) => profileById.set(p.id, p));
         }
       }
 
       // ── package remaining per student (same source of truth as
       // "Administrar clases": computePackageCounts via fetchLinkablePackagesByStudent)
-      const linkableByStudent = await fetchLinkablePackagesByStudent(studentIds, {
-        includePackageIds: pkgIds,
-      });
+      let linkableByStudent: Awaited<ReturnType<typeof fetchLinkablePackagesByStudent>> = {};
+      try {
+        linkableByStudent = await fetchLinkablePackagesByStudent(studentIds, {
+          includePackageIds: pkgIds,
+        });
+      } catch (e) { console.warn('Calendar linkable packages failed:', e); }
       const remainingOf = (
         sid: string | null | undefined,
         pkgId?: string | null,
@@ -457,7 +481,7 @@ export function useCalendarWeek(weekDates: Date[]) {
             // If the slot is tied to a package, only render while the package
             // still has projection budget — otherwise the time appears empty
             // so the coach can re-book or attach a new package.
-            if (r.package_id && !allowedProjections.has(`${r.id}|${iso}`)) {
+            if (r.package_id && allowedProjections && !allowedProjections.has(`${r.id}|${iso}`)) {
               // Package exhausted — keep the time visible as an open spot
               // so the coach or another student can claim it.
               const dur = r.duration_minutes ?? 60;
