@@ -166,15 +166,26 @@ export function EditLessonQuickModal({ open, onOpenChange, lesson }: EditLessonQ
     let cancelled = false;
     (async () => {
       setLoadingPackages(true);
+      // The lesson's current package only belongs in this list while the
+      // original student is selected. If the coach switches student (e.g.
+      // Andrés → Alonso), including it would keep showing/selecting the
+      // previous student's package and saving would link the new student's
+      // lesson to it.
+      const studentChanged = studentId !== (lesson?.student_id ?? '');
+      if (studentChanged) {
+        setPackages([]);
+        setPackageId('__none__');
+      }
       const list = await fetchActivePackagesWithRemaining(studentId, {
-        includePackageId: lesson?.package_id ?? null,
+        includePackageId: studentChanged ? null : (lesson?.package_id ?? null),
       });
       if (cancelled) return;
       setPackages(list);
 
       // Default: preselect the FIFO active package with lessons remaining.
       // "No package — pay later" stays available but is no longer the default.
-      if (!lesson?.package_id) {
+      // Also re-pick when the student changed: the old package is not theirs.
+      if (!lesson?.package_id || studentChanged) {
         const def = pickDefaultPackageId(list);
         setPackageId(def ?? '__none__');
       }
@@ -215,7 +226,7 @@ export function EditLessonQuickModal({ open, onOpenChange, lesson }: EditLessonQ
       setLoadingPackages(false);
     })();
     return () => { cancelled = true; };
-  }, [open, studentId, lesson?.package_id]);
+  }, [open, studentId, lesson?.package_id, lesson?.student_id]);
 
   const handleLessonTypeChange = (type: string) => {
     setLessonType(type);
@@ -230,6 +241,13 @@ export function EditLessonQuickModal({ open, onOpenChange, lesson }: EditLessonQ
     const revenueAmount = revenueInput.trim() === '' ? 0 : Number(revenueInput);
     if (!Number.isFinite(revenueAmount) || revenueAmount < 0) {
       toast.error('Revenue must be empty, 0, or a positive amount');
+      return;
+    }
+
+    // Never link a lesson to a package that isn't the selected student's
+    // (owned or shared) — e.g. a stale selection after switching student.
+    if (packageId !== '__none__' && !packages.some((p: any) => p.id === packageId)) {
+      toast.error('Ese paquete no es del alumno seleccionado. Elige su paquete.');
       return;
     }
 
@@ -306,6 +324,7 @@ export function EditLessonQuickModal({ open, onOpenChange, lesson }: EditLessonQ
       // Any type/duration/package edit on a recurring occurrence must survive
       // generate-recurring-lessons, which deletes and recreates auto-generated rows.
       if (lesson.recurring_slot_id && (
+        (studentId || null) !== (l.student_id ?? null) ||
         lessonType !== l.lesson_type ||
         Number(duration) !== Number(l.duration_minutes) ||
         linkedPackageId !== (l.package_id ?? null)
