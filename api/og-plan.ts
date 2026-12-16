@@ -39,7 +39,7 @@ const PLANS: Record<string, PlanOg> = {
     description:
       'Elige tu plan: Familiar $59, Scratch $99, Pro $999 (el más popular, baja hasta $499) y Apex Level $14,999 MXN/mes.',
     // ?v= busts WhatsApp's image cache when the picture changes.
-    image: '/share-planes.jpg?v=2',
+    image: '/share-planes.jpg?v=3',
   },
   free: {
     title: 'Únete gratis — Margea Golf Academy',
