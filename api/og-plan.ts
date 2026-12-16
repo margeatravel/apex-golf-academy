@@ -37,8 +37,9 @@ const PLANS: Record<string, PlanOg> = {
   all: {
     title: 'Únete a Margea Golf Academy — Todos los planes',
     description:
-      'Elige tu plan: Gratis $0, Familiar $59, Scratch $99, Pro $999 y Apex Level $14,999 MXN/mes.',
-    image: '/share-planes.jpg',
+      'Elige tu plan: Familiar $59, Scratch $99, Pro $999 (el más popular, baja hasta $499) y Apex Level $14,999 MXN/mes.',
+    // ?v= busts WhatsApp's image cache when the picture changes.
+    image: '/share-planes.jpg?v=2',
   },
   free: {
     title: 'Únete gratis — Margea Golf Academy',
