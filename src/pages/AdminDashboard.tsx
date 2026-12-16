@@ -3,7 +3,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { fmtMXN } from '@/lib/formatCurrency';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Users, Calendar, DollarSign, TrendingUp, Video, GraduationCap, UserCog, BarChart3, Upload, Search, ChevronRight, MoreVertical, LinkIcon, Copy, ExternalLink, Settings, CalendarCheck, Repeat, Plus, Sparkles, RefreshCw } from 'lucide-react';
+import { Users, Calendar, DollarSign, TrendingUp, Video, GraduationCap, UserCog, BarChart3, Upload, Search, ChevronRight, ChevronLeft, MoreVertical, LinkIcon, Copy, ExternalLink, Settings, CalendarCheck, Repeat, Plus, Sparkles, RefreshCw } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isDemoModeActive } from '@/contexts/DemoModeContext';
 import {
@@ -176,13 +176,28 @@ function LessonStatusDropdown({
 }
 
 function TodaySchedule() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { effectiveCoachId } = useAuth();
-  const todayInCancun = new Intl.DateTimeFormat('en-CA', {
+  const realTodayInCancun = new Intl.DateTimeFormat('en-CA', {
     timeZone: APP_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit'
   }).format(new Date());
+  // ‹ › arrows move the card to another day so lessons can be edited there.
+  // 0 = today (America/Cancun). The rest of the card works on the chosen day.
+  const [dayOffset, setDayOffset] = useState(0);
+  const isToday = dayOffset === 0;
+  const todayInCancun = useMemo(() => {
+    const [y, m, d] = realTodayInCancun.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + dayOffset, 12));
+    return dt.toISOString().slice(0, 10);
+  }, [realTodayInCancun, dayOffset]);
+  const selectedDateLabel = useMemo(() => {
+    const [y, m, d] = todayInCancun.split('-').map(Number);
+    return new Intl.DateTimeFormat(language === 'es' ? 'es-MX' : 'en-US', {
+      timeZone: 'UTC', weekday: 'long', month: 'long', day: '2-digit',
+    }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+  }, [todayInCancun, language]);
 
   // Today's Schedule reads from the SAME merge pipeline as the Master Calendar
   // (useCalendarWeek): recurring_lesson_slots projections + concrete lessons +
@@ -387,11 +402,42 @@ function TodaySchedule() {
             <Calendar className="h-4 w-4" style={{ color: '#F5F0E8' }} />
           </div>
           <div>
-            <h3 style={{ color: '#F5F0E8', fontSize: 16, fontWeight: 600 }}>{t('admin.todaysSchedule')}</h3>
-            <p style={{ color: '#E8D5B0', opacity: 0.5, fontSize: 12 }}>{new Intl.DateTimeFormat('en-US', { timeZone: 'America/Cancun', weekday: 'long', month: 'long', day: '2-digit' }).format(new Date())}</p>
+            <h3 style={{ color: '#F5F0E8', fontSize: 16, fontWeight: 600 }}>{isToday ? t('admin.todaysSchedule') : t('admin.scheduleForDay')}</h3>
+            <p style={{ color: isToday ? '#E8D5B0' : '#F0C040', opacity: isToday ? 0.5 : 0.9, fontSize: 12, textTransform: 'capitalize' }}>{selectedDateLabel}</p>
           </div>
         </div>
-        <ChevronRight className="h-5 w-5 opacity-30 group-hover:opacity-70 transition-opacity" style={{ color: '#F5F0E8' }} />
+        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          {!isToday && (
+            <button
+              type="button"
+              onClick={() => setDayOffset(0)}
+              className="h-8 px-2.5 rounded-lg text-xs font-semibold hover:bg-white/10 transition-colors"
+              style={{ color: '#F0C040', border: '1px solid rgba(240,192,64,0.35)' }}
+            >
+              {t('admin.backToToday')}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={t('admin.prevDay')}
+            title={t('admin.prevDay')}
+            onClick={() => setDayOffset((o) => o - 1)}
+            className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-white/10 transition-colors"
+            style={{ border: '1px solid rgba(255,255,255,0.15)' }}
+          >
+            <ChevronLeft className="h-4 w-4" style={{ color: '#F5F0E8' }} />
+          </button>
+          <button
+            type="button"
+            aria-label={t('admin.nextDay')}
+            title={t('admin.nextDay')}
+            onClick={() => setDayOffset((o) => o + 1)}
+            className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-white/10 transition-colors"
+            style={{ border: '1px solid rgba(255,255,255,0.15)' }}
+          >
+            <ChevronRight className="h-4 w-4" style={{ color: '#F5F0E8' }} />
+          </button>
+        </div>
       </div>
       {fullDayBlock && (
         <div
@@ -415,7 +461,7 @@ function TodaySchedule() {
       {fullDayBlock ? null : todayLessons.length === 0 ? (
         <div className="flex items-center gap-3 py-4 px-3 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
           <Calendar className="h-5 w-5" style={{ color: '#E8D5B0', opacity: 0.4 }} />
-          <p style={{ color: '#E8D5B0', opacity: 0.5, fontSize: 14 }}>{t('admin.noLessonsToday')}</p>
+          <p style={{ color: '#E8D5B0', opacity: 0.5, fontSize: 14 }}>{isToday ? t('admin.noLessonsToday') : t('admin.noLessonsThisDay')}</p>
         </div>
       ) : (
         <div className="space-y-2">
