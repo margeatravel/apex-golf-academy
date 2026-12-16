@@ -670,7 +670,24 @@ export function BillingPlansSection() {
 
       {/* Subscription Plans */}
       <div>
-        <p style={{ color: '#E8D5B0', fontSize: 13, fontWeight: 600 }} className="mb-2">Subscription Plans</p>
+        <div className="flex items-center justify-between mb-2">
+          <p style={{ color: '#E8D5B0', fontSize: 13, fontWeight: 600 }}>Subscription Plans</p>
+          {/* Link with every plan (no card highlighted); WhatsApp preview from api/og-plan.ts "all". */}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={async () => {
+              const url = `${window.location.origin}/plans?tab=plans&plan=all`;
+              const ok = await copyTextToClipboard(url);
+              if (ok) toast.success('Link copiado', { description: `Todos los planes: ${url}` });
+              else toast.message('Copiar link', { description: url });
+            }}
+            className="h-7 text-xs gap-1 text-ivory/60 hover:text-ivory"
+            title="Copiar link con todos los planes"
+          >
+            <LinkIcon className="h-3 w-3" /> Copiar link de todos
+          </Button>
+        </div>
         <div className="grid gap-3">
           {subscriptionPlans.map(plan => {
             const IconComp = ICON_MAP[plan.icon] || Star;

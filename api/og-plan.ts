@@ -32,6 +32,14 @@ interface PlanOg {
 // Gratis $0, Familiar $59, Scratch $99, Pro $999, Apex Level $14,999).
 // Benefit lines come from the plan copy in src/i18n/extra/misc.ts.
 const PLANS: Record<string, PlanOg> = {
+  // All plans at once (/plans?tab=plans&plan=all): the app shows every plan
+  // card with none highlighted, since "all" matches no plan id.
+  all: {
+    title: 'Únete a Margea Golf Academy — Todos los planes',
+    description:
+      'Elige tu plan: Gratis $0, Familiar $59, Scratch $99, Pro $999 y Apex Level $14,999 MXN/mes.',
+    image: '/share-planes.jpg',
+  },
   free: {
     title: 'Únete gratis — Margea Golf Academy',
     description:
@@ -68,6 +76,8 @@ const PLANS: Record<string, PlanOg> = {
 const ALIASES: Record<string, string> = {
   member: 'free',
   familiar: 'family',
+  todos: 'all',
+  planes: 'all',
 };
 
 const CRAWLER_UA =
