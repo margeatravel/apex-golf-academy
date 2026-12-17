@@ -1,4 +1,4 @@
-import { deleteRecurringOccurrence } from '@/lib/materializeRecurringLesson';
+import { deleteRecurringOccurrence, materializeRecurringLesson } from '@/lib/materializeRecurringLesson';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { GlobalSearch } from '@/components/GlobalSearch';
@@ -134,9 +134,27 @@ export default function AdminCalendar() {
   const handleEditRecurringFromAction = (slot: SlotItem) => {
     setEditRecurring(slot.raw?.recurring ?? null);
   };
-  const handleEditLessonFromAction = (slot: SlotItem) => {
+  const handleEditLessonFromAction = async (slot: SlotItem) => {
     if (slot.raw?.lesson) {
       setEditLesson(slot.raw.lesson);
+      return;
+    }
+    // Projected recurring occurrence (no lessons row yet): materialize it
+    // idempotently via the generator, then open the editor on the real row.
+    const recurringSlotId = slot.recurring_slot_id ?? slot.raw?.recurring?.id;
+    if (!recurringSlotId) {
+      toast.error('Could not open this lesson.');
+      return;
+    }
+    try {
+      const id = await materializeRecurringLesson(recurringSlotId, slot.date);
+      const { data, error } = await supabase.from('lessons').select('*').eq('id', id).maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('Could not open this lesson.');
+      qc.invalidateQueries({ queryKey: ['master-calendar-week'] });
+      setEditLesson(data);
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not open this lesson.');
     }
   };
 

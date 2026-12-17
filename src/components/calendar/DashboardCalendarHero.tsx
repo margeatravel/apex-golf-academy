@@ -375,9 +375,10 @@ export function DashboardCalendarHero() {
         onSkipWeek={handleSkipFromAction}
         onEditLesson={async (slot) => {
           if (slot.raw?.lesson) { setEditLesson(slot.raw.lesson); return; }
-          if (!slot.recurring_slot_id) return;
+          const recurringSlotId = slot.recurring_slot_id ?? slot.raw?.recurring?.id;
+          if (!recurringSlotId) { toast.error('Could not open this lesson'); return; }
           try {
-            const id = await materializeRecurringLesson(slot.recurring_slot_id, slot.date);
+            const id = await materializeRecurringLesson(recurringSlotId, slot.date);
             const { data } = await supabase.from('lessons').select('*').eq('id', id).maybeSingle();
             if (data) setEditLesson(data);
           } catch (e: any) {
