@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useStudentPreview } from '@/contexts/StudentPreviewContext';
@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Calendar, Clock, FileText, ChevronDown, ChevronUp, Package, CheckCircle2, Play, Sparkles, ArrowRight, CalendarCheck, Lock, X, RefreshCw, CalendarPlus, ArrowRightLeft, Users } from 'lucide-react';
 import { InternalHeader } from '@/components/InternalHeader';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useSharedPackageMemberNames } from '@/hooks/useSharedPackages';
@@ -126,6 +126,14 @@ export default function StudentLessons() {
   const queryClient = useQueryClient();
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [rescheduleBookOpen, setRescheduleBookOpen] = useState(false);
+  // Deep-link from the coach availability PDF: /lessons?reservar=YYYY-MM-DD&hora=HH:MM
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepDate = searchParams.get('reservar');
+  const deepTime = searchParams.get('hora');
+  const deepValid = !!deepDate && /^\d{4}-\d{2}-\d{2}$/.test(deepDate)
+    && !!deepTime && /^\d{2}:\d{2}$/.test(deepTime);
+  const [deepOpen, setDeepOpen] = useState(false);
+  useEffect(() => { if (deepValid) setDeepOpen(true); }, [deepValid]);
   const navigate = useNavigate();
 
   // Refetch lessons, packages, videos and any related cached data.
@@ -1225,6 +1233,15 @@ export default function StudentLessons() {
       />
     </div>
     <InternalBookingModal open={rescheduleBookOpen} onOpenChange={setRescheduleBookOpen} />
+    <InternalBookingModal
+      open={deepOpen}
+      onOpenChange={(v) => {
+        setDeepOpen(v);
+        if (!v) setSearchParams({}, { replace: true });
+      }}
+      prefillDate={deepValid ? deepDate : null}
+      prefillTime={deepValid ? deepTime : null}
+    />
     </>
    );
 }

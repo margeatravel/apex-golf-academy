@@ -1,11 +1,12 @@
-import { deleteRecurringOccurrence, materializeRecurringLesson } from '@/lib/materializeRecurringLesson';
+import { deleteRecurringOccurrence } from '@/lib/materializeRecurringLesson';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { GlobalSearch } from '@/components/GlobalSearch';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { ChevronLeft, ChevronRight, Plus, ArrowLeft, CalendarDays, Loader2, RefreshCw, Ban } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, ArrowLeft, CalendarDays, Loader2, RefreshCw, Ban, FileDown } from 'lucide-react';
+import { downloadAvailabilityPdf } from '@/lib/availabilityPdf';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -58,7 +59,7 @@ export default function AdminCalendar() {
     return d;
   });
   const week = useMemo(() => mondayWeek(anchor), [anchor]);
-  const { data: byDate = {}, isLoading, refetch, isFetching } = useCalendarWeek(week);
+  const { data: byDate = {}, isLoading, refetch, isFetching, isError, error } = useCalendarWeek(week);
 
   // ── action sheet + modals
   const [actionSlot, setActionSlot] = useState<SlotItem | null>(null);
@@ -75,6 +76,7 @@ export default function AdminCalendar() {
   const [editRecurring, setEditRecurring] = useState<any | null>(null);
   const [editLesson, setEditLesson] = useState<any | null>(null);
   const [oneTimePrefill, setOneTimePrefill] = useState<{ date: string; time: string } | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ['master-calendar-week'] });
@@ -134,27 +136,9 @@ export default function AdminCalendar() {
   const handleEditRecurringFromAction = (slot: SlotItem) => {
     setEditRecurring(slot.raw?.recurring ?? null);
   };
-  const handleEditLessonFromAction = async (slot: SlotItem) => {
+  const handleEditLessonFromAction = (slot: SlotItem) => {
     if (slot.raw?.lesson) {
       setEditLesson(slot.raw.lesson);
-      return;
-    }
-    // Projected recurring occurrence (no lessons row yet): materialize it
-    // idempotently via the generator, then open the editor on the real row.
-    const recurringSlotId = slot.recurring_slot_id ?? slot.raw?.recurring?.id;
-    if (!recurringSlotId) {
-      toast.error('Could not open this lesson.');
-      return;
-    }
-    try {
-      const id = await materializeRecurringLesson(recurringSlotId, slot.date);
-      const { data, error } = await supabase.from('lessons').select('*').eq('id', id).maybeSingle();
-      if (error) throw error;
-      if (!data) throw new Error('Could not open this lesson.');
-      qc.invalidateQueries({ queryKey: ['master-calendar-week'] });
-      setEditLesson(data);
-    } catch (e: any) {
-      toast.error(e?.message || 'Could not open this lesson.');
     }
   };
 
@@ -396,6 +380,25 @@ export default function AdminCalendar() {
           <div className="flex items-center gap-1.5">
             <Button
               size="sm"
+              variant="outline"
+              disabled={pdfBusy}
+              onClick={async () => {
+                setPdfBusy(true);
+                try {
+                  const n = await downloadAvailabilityPdf();
+                  toast.success(`PDF listo: ${n} horarios libres en 7 días`);
+                } catch (e: any) {
+                  toast.error(e?.message || 'No se pudo generar el PDF');
+                } finally { setPdfBusy(false); }
+              }}
+              className="h-9"
+              title="PDF imprimible con horarios libres de los próximos 7 días"
+            >
+              {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <FileDown className="h-3.5 w-3.5 mr-1" />}
+              PDF próxima semana
+            </Button>
+            <Button
+              size="sm"
               onClick={() => {
                 // Default to today's weekday
                 { setAddOpenSpotDate(null); setAddOpenSpotDay(new Date().getDay()); };
@@ -416,7 +419,17 @@ export default function AdminCalendar() {
         </div>
 
         {/* Week grid */}
-        {isLoading ? (
+        {isError ? (
+          <div role="alert" className="rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-6 text-center space-y-3">
+            <p className="text-sm font-semibold text-red-200">
+              The calendar could not be loaded — this week is NOT necessarily free.
+            </p>
+            <p className="text-xs text-red-200/70">
+              {(error as Error)?.message || 'Unknown error'} Do not book from this screen until it loads.
+            </p>
+            <Button size="sm" variant="outline" onClick={() => refetch()}>Retry</Button>
+          </div>
+        ) : isLoading ? (
           <div className="flex items-center justify-center py-12 text-[#F5F0E8]/70 text-sm">
             <Loader2 className="h-4 w-4 animate-spin mr-2" /> Loading calendar…
           </div>

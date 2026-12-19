@@ -322,6 +322,23 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
     };
   }, [open, mode, monthCursor, today]);
 
+  // Revalidate a prefilled (deep-link/PDF) slot against live availability:
+  // if it was taken since the PDF was generated, fall back to picking a
+  // time that day instead of confirming a stale slot.
+  useEffect(() => {
+    if (!open || mode !== 'single' || step !== 3 || !prefillDate || !prefillTime) return;
+    if (loadingDays || loadError || days.length === 0) return;
+    const live = days.find((d) => d.date === prefillDate)?.slots ?? [];
+    if (!live.some((t) => t.slice(0, 5) === prefillTime.slice(0, 5))) {
+      toast.error(isES
+        ? 'Ese horario ya se ocupó. Elige otro horario libre de ese día.'
+        : 'That time was just taken. Pick another open time that day.');
+      setSelectedTime(null);
+      setStep(2);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode, step, days, loadingDays, loadError, prefillDate, prefillTime]);
+
   // Build calendar grid for current month
   const grid = useMemo(() => {
     const monthStart = monthCursor;
