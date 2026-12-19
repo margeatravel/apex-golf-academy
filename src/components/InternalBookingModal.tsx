@@ -1281,7 +1281,7 @@ export function InternalBookingModal({ open, onOpenChange, prefillDate, prefillT
         <DialogFooter className="shrink-0 px-5 sm:px-6 py-3 border-t border-white/10 flex-row gap-2 justify-end">
           {(mode === 'single' && step === 4) || (mode === 'fixed' && fixedDone) ? (
             <Button
-              onClick={() => { onOpenChange(false); navigate('/dashboard'); }}
+              onClick={() => { onOpenChange(false); navigate('/lessons'); }}
               className="btn-green w-full sm:w-auto"
             >
               {t('misc.bookingBackDashboard')}

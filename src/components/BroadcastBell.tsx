@@ -33,7 +33,7 @@ export function BroadcastBell() {
 
   const handleClick = async (n: BroadcastNotification) => {
     if (!n.read) await markAsRead(n.id);
-    if (n.link_url) navigate(n.link_url);
+    if (n.link_url) navigate(/^[0-9a-f-]{36}$/i.test(n.link_url) ? '/lessons' : n.link_url);
   };
 
   const handleActivate = async (e: React.MouseEvent) => {

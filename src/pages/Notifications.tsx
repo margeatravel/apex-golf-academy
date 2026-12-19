@@ -347,7 +347,7 @@ export default function Notifications() {
                             className="mt-3 border-white/20 text-ivory/80 hover:text-ivory hover:bg-white/10"
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigate(notification.link!);
+                              navigate(/^[0-9a-f-]{36}$/i.test(notification.link!) ? '/lessons' : notification.link!);
                             }}
                           >
                             <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
