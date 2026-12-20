@@ -789,6 +789,30 @@ serve(async (req) => {
               currency: "MXN",
               concept: `${planDisplay} membership`,
             });
+            // Email the STUDENT — subscription confirmation (non-blocking).
+            // verify-checkout has the same email but only runs when it wins
+            // the race to create the subscription row; the webhook almost
+            // always wins, so without this the student never gets it.
+            if (student?.email) {
+              try {
+                const periodEndUnix = (item as any)?.current_period_end ?? (subscription as any)?.current_period_end;
+                const renewalDate = periodEndUnix
+                  ? new Date(periodEndUnix * 1000).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })
+                : undefined;
+              await supabaseAdmin.functions.invoke("send-notification-email", {
+                body: {
+                  to: student.email,
+                  studentName: student?.full_name || "there",
+                  notificationType: "subscription_confirmed",
+                  planLabel: (planTier || "").toLowerCase(),
+                  renewalDate,
+                },
+              });
+              logStep("Student subscription_confirmed email sent", { to: student.email });
+          } catch (emailErr) {
+                logStep("Failed to send subscription confirmation email", { error: String(emailErr) });
+              }
+            }
           } catch (notifErr) {
             logStep("Failed to create admin subscriber notifications", { error: String(notifErr) });
           }

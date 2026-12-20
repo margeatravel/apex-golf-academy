@@ -79,6 +79,7 @@ import AdminStaff from "./pages/AdminStaff";
 import AdminCoaches from "./pages/AdminCoaches";
 import StaffMenu from "./pages/StaffMenu";
 import PaymentSuccess from "./pages/PaymentSuccess";
+import AnalysisLink from "./pages/AnalysisLink";
 import NotFound from "./pages/NotFound";
 import NotAuthorized from "./pages/NotAuthorized";
 import SharedVideo from "./pages/SharedVideo";
@@ -271,6 +272,11 @@ const App = () => (
             <Route path="/notifications" element={
               <ProtectedRoute>
                 <Notifications />
+              </ProtectedRoute>
+            } />
+            <Route path="/analisis" element={
+              <ProtectedRoute requireStudent>
+                <AnalysisLink />
               </ProtectedRoute>
             } />
             <Route path="/payment-success" element={

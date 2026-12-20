@@ -211,7 +211,7 @@ export function VideoUploadFAB() {
         .from('analysis_requests')
         .select('id, created_at')
         .eq('student_id', profile!.id)
-        .eq('payment_status', 'comped')
+        .in('payment_status', ['comped', 'paid'])
         .is('video_id', null)
         .eq('delivery_status', 'pending')
         .order('created_at', { ascending: true });
@@ -809,10 +809,10 @@ export function VideoUploadFAB() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold" style={{ color: '#F5F0E8' }}>
-                    You have {analysisCredits.length} free Video Analysis credit{analysisCredits.length > 1 ? 's' : ''}
+                    You have {analysisCredits.length} Video Analysis credit{analysisCredits.length > 1 ? 's' : ''} ready
                   </p>
                   <p className="text-xs mt-0.5" style={{ color: '#F5F0E8', opacity: 0.65 }}>
-                    Redeemed with SC Points — no payment needed.
+                    Already paid or redeemed — just upload your video.
                   </p>
                 </div>
               </div>

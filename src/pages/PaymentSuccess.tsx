@@ -252,7 +252,16 @@ export default function PaymentSuccess() {
               <p style={{ color: '#E8D5B0', opacity: 0.6, fontSize: 13 }}>
                 {t('misc.paySuccessVideoNextSteps')}
               </p>
-              <Button onClick={() => navigate('/videos/upload')} className="w-full h-12 gap-2" style={{ background: '#4a7c59', color: '#F5F0E8' }}>
+              <Button
+                onClick={() => {
+                  // Open the analysis upload sheet (hosted globally by VideoUploadFAB),
+                  // where the paid credit is picked up — not the generic upload page.
+                  navigate('/dashboard');
+                  setTimeout(() => window.dispatchEvent(new Event('open-video-analysis')), 600);
+                }}
+                className="w-full h-12 gap-2"
+                style={{ background: '#4a7c59', color: '#F5F0E8' }}
+              >
                 <Video className="h-5 w-5" /> {t('misc.paySuccessUploadVideo')}
                 <ArrowRight className="h-4 w-4" />
               </Button>
