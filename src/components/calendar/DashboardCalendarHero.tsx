@@ -56,6 +56,9 @@ export function DashboardCalendarHero() {
   const [skipStudentProfile, setSkipStudentProfile] =
     useState<{ full_name?: string | null; email?: string | null } | null>(null);
   const [addOpenSpotDay, setAddOpenSpotDay] = useState<number | null>(null);
+  // "Edit this spot" on a skipped-week gap: new open spot for this date only,
+  // then close the original skipped time once the new one is saved.
+  const [editGap, setEditGap] = useState<{ lessonId: string; date: string; time: string } | null>(null);
   const [editOpenSpot, setEditOpenSpot] = useState<any | null>(null);
   const [assignOpenSpot, setAssignOpenSpot] = useState<any | null>(null);
   const [editRecurring, setEditRecurring] = useState<any | null>(null);
@@ -119,6 +122,22 @@ export function DashboardCalendarHero() {
     const [y, m, d] = date.split('-').map(Number);
     const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
     setAddOpenSpotDay(dow);
+  };
+
+  const handleEditDerivedGap = (slot: SlotItem) => {
+    const lessonId = (slot.raw as any)?.lesson?.id;
+    if (!lessonId) return;
+    setEditGap({ lessonId, date: slot.date, time: String(slot.start_time).slice(0, 5) });
+    handleAddOpenSpotFromCell(slot.date);
+  };
+  const closeEditedGap = async () => {
+    if (!editGap) return;
+    await supabase
+      .from('lessons')
+      .update({ skip_keep_closed: true })
+      .eq('id', editGap.lessonId)
+      .eq('skipped', true);
+    setEditGap(null);
   };
 
   const handleAddBlockFromCell = (date: string) => {
@@ -397,6 +416,7 @@ export function DashboardCalendarHero() {
         onDeleteRecurring={handleDeleteRecurring}
         onDeleteLesson={handleDeleteLesson}
         onDeleteOpenSpot={handleDeleteOpenSpot}
+        onEditDerivedGap={handleEditDerivedGap}
       />
 
       <SkipWeekModal
@@ -415,9 +435,12 @@ export function DashboardCalendarHero() {
 
       <AddOpenSpotModal
         open={addOpenSpotDay !== null}
-        onOpenChange={(v) => !v && setAddOpenSpotDay(null)}
+        onOpenChange={(v) => { if (!v) { setAddOpenSpotDay(null); setEditGap(null); } }}
         defaultDay={addOpenSpotDay ?? 1}
-        onSpotAdded={refreshAll}
+        defaultDate={editGap?.date ?? null}
+        defaultTime={editGap?.time ?? null}
+        allowWeekly={!editGap}
+        onSpotAdded={async () => { await closeEditedGap(); refreshAll(); }}
       />
 
       <EditOpenSpotModal

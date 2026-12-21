@@ -23,6 +23,15 @@ import { getCancunToday } from '@/lib/cancunDate';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { trimAfterRestore } from '@/lib/skipWeekSync';
+
+/** "Oswaldo Humberto Canto Hernández" → "Oswaldo Canto" (first name + first surname). */
+function shortName(full?: string | null): string {
+  const w = (full || '').trim().split(/\s+/).filter(Boolean);
+  if (w.length >= 4) return `${w[0]} ${w[2]}`;
+  if (w.length >= 2) return `${w[0]} ${w[1]}`;
+  return w[0] || '';
+}
 
 interface BaseProps {
   open: boolean;
@@ -44,6 +53,8 @@ interface BaseProps {
   onDeleteRecurring?: (slot: SlotItem) => void;
   onDeleteOpenSpot?: (slot: SlotItem) => void;
   onDeleteLesson?: (slot: SlotItem) => void;
+  /** Skipped-week gap: pick a new time/duration/location for this date only. */
+  onEditDerivedGap?: (slot: SlotItem) => void;
 }
 
 function fmtNiceDate(iso: string) {
@@ -82,6 +93,28 @@ export function SlotActionSheet(props: BaseProps) {
     queryClient.invalidateQueries({ queryKey: ['master-calendar-week'] });
     queryClient.invalidateQueries({ queryKey: ['available-slots'] });
   };
+  // Put the fixed-schedule student back in this week's time (undo the skip).
+  // Same write + package trim as SkipWeekModal's restore path.
+  const restoreSkippedWeek = async (lesson: any, recurringSlotId: string | null, who: string) => {
+    const { error } = await supabase
+      .from('lessons')
+      .update({ skipped: false, skipped_at: null, skip_keep_closed: false })
+      .eq('id', lesson.id)
+      .eq('skipped', true);
+    if (error) {
+      toast.error('Could not assign this time');
+      return;
+    }
+    await trimAfterRestore({
+      id: lesson.id,
+      package_id: lesson.package_id ?? null,
+      recurring_slot_id: recurringSlotId,
+      lesson_date: lesson.lesson_date,
+    });
+    toast.success(`${who || 'Student'} is back in this time this week`);
+    queryClient.invalidateQueries({ queryKey: ['master-calendar-week'] });
+    queryClient.invalidateQueries({ queryKey: ['available-slots'] });
+  };
   const {
     open,
     onOpenChange,
@@ -98,17 +131,20 @@ export function SlotActionSheet(props: BaseProps) {
     onDeleteRecurring,
     onDeleteOpenSpot,
     onDeleteLesson,
+    onEditDerivedGap,
   } = props;
   const navigate = useNavigate();
   // Removing a real open spot needs an explicit second step that says
   // exactly what disappears (every week vs one date) — never one tap.
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  const [confirmDeleteGap, setConfirmDeleteGap] = useState(false);
   // Removing a student's whole fixed schedule (all weeks) also needs an
   // explicit second step naming the student and the weekly day/time, so it
   // can't be confused with "Delete this lesson only" / "Skip this week".
   const [confirmRemoveRecurring, setConfirmRemoveRecurring] = useState<SlotItem | null>(null);
   useEffect(() => {
     setConfirmRemoveOpen(false);
+    setConfirmDeleteGap(false);
     setConfirmRemoveRecurring(null);
   }, [open, slot?.id, emptyCell?.date]);
 
@@ -183,7 +219,7 @@ export function SlotActionSheet(props: BaseProps) {
   const derivedGap = isDerivedOpenGap(slot);
   const gapExplanation =
     slot.open_gap_reason === 'skipped_week'
-      ? 'This week was skipped by the student who holds this fixed schedule. You can book a one-time lesson here; the fixed schedule itself is not changed.'
+      ? `${shortName((slot.raw as any)?.skipped_student_name) || 'The student'} skipped this week. His fixed schedule is not affected.`
       : slot.open_gap_reason === 'off_cadence'
       ? 'This is an off week in a fixed schedule that does not run every week. You can book a one-time lesson here; the fixed schedule itself is not changed.'
       : slot.open_gap_reason === 'package_exhausted'
@@ -199,8 +235,8 @@ export function SlotActionSheet(props: BaseProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader>
+      <DialogContent className="max-w-sm w-[calc(100vw-2rem)] overflow-hidden">
+        <DialogHeader className="min-w-0">
           <div className="flex items-center gap-2">
             <span
               aria-hidden="true"
@@ -217,7 +253,7 @@ export function SlotActionSheet(props: BaseProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-2 mt-2">
+        <div className="grid grid-cols-1 gap-2 mt-2 min-w-0 [&_button]:w-full [&_button]:min-w-0 [&_button]:overflow-hidden [&_button_svg]:shrink-0 [&_p]:break-words">
           {confirmRemoveRecurring && (() => {
             const target = confirmRemoveRecurring;
             const who = target.student_name || 'este alumno';
@@ -349,60 +385,70 @@ export function SlotActionSheet(props: BaseProps) {
               This date already passed — this spot can no longer be booked, edited or removed.
             </p>
           )}
-          {slot.kind === 'open' && !isPast && derivedGap && (
-            <>
-              <p className="text-[11px] text-[#F5F0E8]/60 px-1 leading-snug">{gapExplanation}</p>
-              <Button
-                onClick={wrap(() => onConvertOpenToOneTime?.(slot))}
-                className="justify-start gap-2 bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
-              >
-                <CalendarPlus className="h-4 w-4" /> Book a one-time lesson
-              </Button>
-              {(slot.raw as any)?.recurring?.id && (() => {
-                const r = (slot.raw as any).recurring;
-                const who = (slot.raw as any).skipped_student_name as string | null | undefined;
-                const asFixed: SlotItem = {
-                  ...slot,
-                  recurring_slot_id: r.id,
-                  student_id: r.student_id,
-                  student_name: who ?? null,
-                };
-                return (
-                  <>
-                    {slot.open_gap_reason === 'skipped_week' && (slot.raw as any)?.lesson?.id && (
-                      <Button
-                        onClick={wrap(() => closeSkippedWeek((slot.raw as any).lesson.id))}
-                        variant="outline"
-                        className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
-                      >
-                        <Trash2 className="h-4 w-4" /> Delete open time (this week only)
-                      </Button>
-                    )}
-                    {/* A skipped week is not the student's lesson — editing or removing
-                        their whole fixed schedule doesn't belong on this tile. */}
-                    {slot.open_gap_reason !== 'skipped_week' && (
-                      <>
-                        <Button
-                          onClick={wrap(() => onEditRecurring?.(asFixed))}
-                          variant="outline"
-                          className="justify-start gap-2"
-                        >
-                          <Pencil className="h-4 w-4" /> Edit fixed schedule{who ? ` of ${who}` : ''}
-                        </Button>
-                        <Button
-                          onClick={() => setConfirmRemoveRecurring(asFixed)}
-                          variant="outline"
-                          className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
-                        >
-                          <Trash2 className="h-4 w-4" /> Remove fixed schedule{who ? ` of ${who}` : ''} (all weeks)
-                        </Button>
-                      </>
-                    )}
-                  </>
-                );
-              })()}
-            </>
-          )}
+          {slot.kind === 'open' && !isPast && derivedGap && (() => {
+            const raw = slot.raw as any;
+            const lesson = raw?.lesson;
+            const isSkip = slot.open_gap_reason === 'skipped_week' && !!lesson?.id;
+            const who = shortName(raw?.skipped_student_name);
+            if (confirmDeleteGap && isSkip) {
+              return (
+                <>
+                  <p className="text-[11px] text-red-200/90 px-1 leading-snug">
+                    Delete this open time on {fmtNiceDate(slot.date)} at {fmtTime12h(slot.start_time)}? Nobody will be able to book it this week. {who || 'The student'}'s fixed schedule is not affected.
+                  </p>
+                  <Button
+                    onClick={wrap(() => closeSkippedWeek(lesson.id))}
+                    variant="outline"
+                    className="justify-start gap-2 border-red-500/60 bg-red-500/15 text-red-200 hover:bg-red-500/25"
+                  >
+                    <Trash2 className="h-4 w-4" /> <span className="truncate">Yes, delete this spot</span>
+                  </Button>
+                  <Button onClick={() => setConfirmDeleteGap(false)} variant="outline" className="justify-start gap-2">
+                    Keep it
+                  </Button>
+                </>
+              );
+            }
+            return (
+              <>
+                <p className="text-[11px] text-[#F5F0E8]/60 px-1 leading-snug">{gapExplanation}</p>
+                <Button
+                  onClick={wrap(() => onConvertOpenToOneTime?.(slot))}
+                  className="justify-start gap-2 bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
+                >
+                  <UserPlus className="h-4 w-4" /> <span className="truncate">Assign student</span>
+                </Button>
+                {isSkip && (
+                  <Button
+                    onClick={wrap(() => restoreSkippedWeek(lesson, raw?.recurring?.id ?? lesson.recurring_slot_id ?? null, who))}
+                    variant="outline"
+                    className="justify-start gap-2"
+                  >
+                    <CalendarPlus className="h-4 w-4" />{' '}
+                    <span className="truncate">Assign {who || 'student'} · fixed schedule</span>
+                  </Button>
+                )}
+                {isSkip && onEditDerivedGap && (
+                  <Button
+                    onClick={wrap(() => onEditDerivedGap(slot))}
+                    variant="outline"
+                    className="justify-start gap-2"
+                  >
+                    <Pencil className="h-4 w-4" /> <span className="truncate">Edit this spot</span>
+                  </Button>
+                )}
+                {isSkip && (
+                  <Button
+                    onClick={() => setConfirmDeleteGap(true)}
+                    variant="outline"
+                    className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
+                  >
+                    <Trash2 className="h-4 w-4" /> <span className="truncate">Delete this spot</span>
+                  </Button>
+                )}
+              </>
+            );
+          })()}
           {slot.kind === 'open' && !isPast && !derivedGap && !confirmRemoveOpen && (
             <>
               <Button
