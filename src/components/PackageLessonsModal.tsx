@@ -52,12 +52,12 @@ export function PackageLessonsModal({ open, onOpenChange, pkg, studentId, onChan
     const [linkedRes, unassignedRes] = await Promise.all([
       supabase
         .from('lessons')
-        .select('id, lesson_date, lesson_time, lesson_start_at, lesson_type, status, package_id')
+        .select('id, lesson_date, lesson_time, lesson_start_at, lesson_type, status, package_id, skipped')
         .eq('package_id', pkg.id)
         .in('status', ['completed', 'no_show', 'scheduled']),
       supabase
         .from('lessons')
-        .select('id, lesson_date, lesson_time, lesson_start_at, lesson_type, status, package_id')
+        .select('id, lesson_date, lesson_time, lesson_start_at, lesson_type, status, package_id, skipped')
         .eq('student_id', studentId)
         .is('package_id', null),
     ]);

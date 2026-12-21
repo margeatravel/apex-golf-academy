@@ -56,12 +56,11 @@ export async function buildProjectionBudget(
       .in('id', pkgIds),
     supabase
       .from('lessons')
-      .select('student_id, lesson_date, lesson_time, package_id, status')
+      .select('student_id, lesson_date, lesson_time, package_id, status, skipped')
       .in('package_id', pkgIds)
       // Scheduled usage reserves projection budget; other statuses (completed,
-      // no_show, cancelled) only block re-projection of that same occurrence.
-      // Cancelled rows reserve nothing.
-      .eq('skipped', false)
+      // no_show, cancelled) and skipped weeks only block re-projection of that
+      // same occurrence. Cancelled/skipped rows reserve nothing.
       .gte('lesson_date', todayIso),
   ]);
   // Never swallow: a failed budget query would paint every package-backed
@@ -74,7 +73,7 @@ export async function buildProjectionBudget(
   const scheduledByPkg = new Map<string, number>();
   (futureSched || []).forEach((l: any) => {
     if (!l.package_id) return;
-    if (l.status !== 'scheduled') return;
+    if (l.status !== 'scheduled' || l.skipped) return;
     scheduledByPkg.set(l.package_id, (scheduledByPkg.get(l.package_id) || 0) + 1);
   });
 

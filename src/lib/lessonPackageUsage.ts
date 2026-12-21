@@ -124,7 +124,9 @@ export function computePackageCounts(
     const status = effectiveLessonStatus(l);
     const weight = getLessonSlotWeight(l);
     if (status === 'completed' || status === 'no_show') used += weight;
-    else if (status === 'scheduled' && String(l.lesson_date || '') >= todayStr) scheduled += weight;
+    // Skipped weeks are not lessons: they never count as scheduled (same rule
+    // as generate-recurring-lessons), so they don't eat package budget.
+    else if (status === 'scheduled' && l.skipped !== true && String(l.lesson_date || '') >= todayStr) scheduled += weight;
   }
 
   const rawSize = pkg.package_size || 0;

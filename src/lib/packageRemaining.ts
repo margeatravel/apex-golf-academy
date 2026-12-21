@@ -80,7 +80,7 @@ export async function fetchActivePackagesWithRemaining(
   // One query for all lessons linked to these packages (any member).
   const { data: lessonRows } = await supabase
     .from('lessons')
-    .select('id, package_id, status, lesson_date, lesson_type')
+    .select('id, package_id, status, lesson_date, lesson_type, skipped')
     .in('package_id', list.map((p) => p.id));
 
   const lessons = (lessonRows ?? []) as any[];

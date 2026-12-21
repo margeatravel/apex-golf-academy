@@ -52,6 +52,8 @@ export function AdminCalendarBody() {
   const sheetOpen = !!actionSlot || !!actionEmpty;
 
   const [skipSlot, setSkipSlot] = useState<any | null>(null);
+
+  const [skipDefaultDate, setSkipDefaultDate] = useState<string | null>(null);
   const [skipStudentProfile, setSkipStudentProfile] =
     useState<{ full_name?: string | null; email?: string | null } | null>(null);
   const [addOpenSpotDay, setAddOpenSpotDay] = useState<number | null>(null);
@@ -98,6 +100,7 @@ export function AdminCalendarBody() {
       return;
     }
     const r = slot.raw?.recurring;
+    setSkipDefaultDate(slot.date ?? null);
     setSkipStudentProfile({
       full_name: slot.student_name ?? null,
       email: slot.raw?.lesson?.invitee_email ?? null,
@@ -491,7 +494,7 @@ export function AdminCalendarBody() {
         onOpenChange={(v) => { if (!v) { setSkipSlot(null); setSkipStudentProfile(null); } }}
         slot={skipSlot}
         studentProfile={skipStudentProfile}
-        defaultDate={actionSlot?.date ?? null}
+        defaultDate={skipDefaultDate}
         onChanged={refreshAll}
       />
 

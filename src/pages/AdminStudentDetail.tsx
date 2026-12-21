@@ -1595,7 +1595,7 @@ export default function AdminStudentDetail() {
       if (pkgIds.length) {
         const { data: lr } = await supabase
           .from('lessons')
-          .select('id, package_id, status, lesson_type, student_id, lesson_date, lesson_time')
+          .select('id, package_id, status, lesson_type, student_id, lesson_date, lesson_time, skipped')
           .in('package_id', pkgIds);
         lessonsForPackages = (lr || []) as any[];
       }

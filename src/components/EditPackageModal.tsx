@@ -63,7 +63,7 @@ export function EditPackageModal({ open, onOpenChange, pkg, onSaved }: EditPacka
       (async () => {
         const { data } = await supabase
           .from('lessons')
-          .select('id, package_id, status, lesson_date, lesson_type')
+          .select('id, package_id, status, lesson_date, lesson_type, skipped')
           .eq('package_id', pkg.id);
         setPkgLessons((data as any[]) ?? []);
       })();

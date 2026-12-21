@@ -51,6 +51,8 @@ export function DashboardCalendarHero() {
   const sheetOpen = !!actionSlot || !!actionEmpty;
 
   const [skipSlot, setSkipSlot] = useState<any | null>(null);
+
+  const [skipDefaultDate, setSkipDefaultDate] = useState<string | null>(null);
   const [skipStudentProfile, setSkipStudentProfile] =
     useState<{ full_name?: string | null; email?: string | null } | null>(null);
   const [addOpenSpotDay, setAddOpenSpotDay] = useState<number | null>(null);
@@ -97,6 +99,7 @@ export function DashboardCalendarHero() {
       return;
     }
     const r = slot.raw?.recurring;
+    setSkipDefaultDate(slot.date ?? null);
     setSkipStudentProfile({
       full_name: slot.student_name ?? null,
       email: slot.raw?.lesson?.invitee_email ?? null,
@@ -406,6 +409,7 @@ export function DashboardCalendarHero() {
         }}
         slot={skipSlot}
         studentProfile={skipStudentProfile}
+        defaultDate={skipDefaultDate}
         onChanged={refreshAll}
       />
 

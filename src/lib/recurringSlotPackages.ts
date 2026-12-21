@@ -89,7 +89,7 @@ export async function fetchLinkablePackagesByStudent(
   if (allPkgIds.length > 0) {
     const { data: lessonRows } = await supabase
       .from('lessons')
-      .select('id, package_id, status, lesson_date, lesson_type')
+      .select('id, package_id, status, lesson_date, lesson_type, skipped')
       .in('package_id', allPkgIds);
     lessons = (lessonRows ?? []) as any[];
   }

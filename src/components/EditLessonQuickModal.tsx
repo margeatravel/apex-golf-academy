@@ -1,3 +1,4 @@
+import { trimAfterRestore, regenerateRecurring } from '@/lib/skipWeekSync';
 import { useState, useEffect } from 'react';
 import { findSlotConflicts, findWeeklySlotConflicts } from '@/lib/lessonSlotConflicts';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -103,6 +104,17 @@ export function EditLessonQuickModal({ open, onOpenChange, lesson }: EditLessonQ
         })
         .eq('id', lesson.id);
       if (error) throw error;
+      if (lesson.recurring_slot_id) {
+        if (!next) {
+          await trimAfterRestore({
+            id: lesson.id,
+            package_id: lesson.package_id ?? null,
+            recurring_slot_id: lesson.recurring_slot_id,
+            lesson_date: String(lesson.lesson_date).slice(0, 10),
+          });
+        }
+        await regenerateRecurring(lesson.student_id);
+      }
       toast.success(next ? 'Week skipped — slot is now available' : 'Skip removed');
       queryClient.invalidateQueries({ queryKey: ['upcoming-lessons'] });
       queryClient.invalidateQueries({ queryKey: ['today-lessons'] });

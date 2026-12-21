@@ -14,6 +14,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { trimAfterRestore, regenerateRecurring } from '@/lib/skipWeekSync';
 
 interface RecurringSlotLite {
   id: string;
@@ -50,14 +51,19 @@ function fmtTime12h(time: string) {
   return `${h12}:${mm}${ampm}`;
 }
 
-function nextOccurrences(weekday: number, count = 8, includeToday = false): Date[] {
+function nextOccurrences(weekday: number, count = 8, fromIso?: string | null): Date[] {
   const out: Date[] = [];
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const todayWd = today.getDay();
-  let diff = (weekday - todayWd + 7) % 7;
-  if (diff === 0 && !includeToday) diff = 7;
-  const cursor = new Date(today);
+  // Start at the week the coach clicked (if it's today or later), otherwise today.
+  let start = today;
+  if (fromIso && /^\d{4}-\d{2}-\d{2}$/.test(fromIso)) {
+    const [y, m, d] = fromIso.split('-').map(Number);
+    const from = new Date(y, m - 1, d);
+    if (from > today) start = from;
+  }
+  const diff = (weekday - start.getDay() + 7) % 7;
+  const cursor = new Date(start);
   cursor.setDate(cursor.getDate() + diff);
   for (let i = 0; i < count; i++) {
     out.push(new Date(cursor));
@@ -80,37 +86,48 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
   const [working, setWorking] = useState(false);
   const [keepClosed, setKeepClosed] = useState(false);
   const [lessonByDate, setLessonByDate] = useState<Record<string, any>>({});
+  // Clicked week, frozen when the modal opens (the parent may clear its own
+  // state right after, which used to wipe the selection).
+  const [anchorDate, setAnchorDate] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Freeze selection state once per open.
+  useEffect(() => {
+    if (!open || !slot) return;
+    setAnchorDate(defaultDate ?? null);
+    setSelectedDates([]);
+    setNotify(true);
+    setKeepClosed(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, slot?.id]);
 
   const occurrences = useMemo(() => {
     if (!slot) return [];
-    const todayIso = (() => {
-      const d = new Date();
-      d.setHours(0, 0, 0, 0);
-      return toISODate(d);
-    })();
-    const includeToday = !!defaultDate && defaultDate === todayIso;
-    return nextOccurrences(slot.weekday, 8, includeToday);
-  }, [slot, defaultDate]);
+    return nextOccurrences(slot.weekday, 8, anchorDate);
+  }, [slot, anchorDate]);
 
   useEffect(() => {
     if (!open || !slot) return;
-    setSelectedDates(defaultDate ? [defaultDate] : []);
-    setNotify(true);
-    setKeepClosed(false);
     (async () => {
       const dates = occurrences.map(toISODate);
       if (dates.length === 0) return;
-      if (defaultDate && !dates.includes(defaultDate)) dates.push(defaultDate);
       const { data } = await supabase
         .from('lessons')
-        .select('id, lesson_date, lesson_time, status, skipped, skip_keep_closed, recurring_slot_id, student_id')
+        .select('id, lesson_date, lesson_time, status, skipped, skip_keep_closed, recurring_slot_id, student_id, package_id')
         .eq('recurring_slot_id', slot.id)
         .in('lesson_date', dates);
       const map: Record<string, any> = {};
       (data || []).forEach((row: any) => { map[row.lesson_date] = row; });
       setLessonByDate(map);
+      // Pre-select the clicked week when it can still be skipped.
+      if (anchorDate) {
+        const row = map[anchorDate];
+        if (dates.includes(anchorDate) && !row?.skipped && row?.status !== 'completed') {
+          setSelectedDates((prev) => (prev.length === 0 ? [anchorDate] : prev));
+        }
+      }
     })();
-  }, [open, slot, occurrences, defaultDate]);
+  }, [open, slot, occurrences, anchorDate, reloadKey]);
 
   if (!slot) return null;
 
@@ -125,9 +142,11 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
     );
   };
 
+  // Already-skipped weeks can't be toggled (that used to silently restore
+  // them). They are restored only with their own "Restore" button.
   const selectableDates = occurrences
     .map(toISODate)
-    .filter((iso) => lessonByDate[iso]?.status !== 'completed');
+    .filter((iso) => lessonByDate[iso]?.status !== 'completed' && !lessonByDate[iso]?.skipped);
 
   const allSelected = selectableDates.length > 0 && selectableDates.every((d) => selectedDates.includes(d));
 
@@ -145,12 +164,15 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
 
   const isPureRestore = skipCount === 0 && restoreCount > 0;
 
-  const handleConfirm = async () => {
-    if (selectedDates.length === 0) {
+  const handleConfirm = () => applyDates(selectedDates.filter((d) => !lessonByDate[d]?.skipped), true);
+  const handleRestoreOne = (iso: string) => applyDates([iso], false);
+
+  const applyDates = async (datesToApply: string[], closeAfter: boolean) => {
+    if (datesToApply.length === 0) {
       toast.error('Pick at least one week');
       return;
     }
-    for (const d of selectedDates) {
+    for (const d of datesToApply) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
         toast.error('Invalid date in selection');
         return;
@@ -162,8 +184,10 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
     let failed = 0;
     let skippedNew = 0;
     let restored = 0;
+    let trimmed = 0;
+    let overbooked = 0;
 
-    for (const date of selectedDates) {
+    for (const date of datesToApply) {
       try {
         let lessonRow = lessonByDate[date];
         const wasSkipped = !!lessonRow?.skipped;
@@ -201,6 +225,16 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
             })
             .eq('id', lessonRow.id);
           if (upErr) throw upErr;
+          if (!skipping) {
+            const res = await trimAfterRestore({
+              id: lessonRow.id,
+              package_id: lessonRow.package_id ?? slot.package_id ?? null,
+              recurring_slot_id: slot.id,
+              lesson_date: date,
+            });
+            if (res === 'trimmed') trimmed++;
+            else if (res === 'overbooked') overbooked++;
+          }
         }
 
         if (skipping) skippedNew++; else restored++;
@@ -264,6 +298,8 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
       }
     }
 
+    if (succeeded > 0) await regenerateRecurring(slot.student_id);
+
     qc.invalidateQueries({ queryKey: ['student-lessons'] });
     qc.invalidateQueries({ queryKey: ['student-lessons', slot.student_id] });
     qc.invalidateQueries({ queryKey: ['admin-all-lessons'] });
@@ -279,6 +315,7 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
       if (skippedNew > 0) parts.push(`Skipped ${skippedNew} ${skippedNew === 1 ? 'week' : 'weeks'}`);
       if (restored > 0) parts.push(`Restored ${restored} ${restored === 1 ? 'week' : 'weeks'}`);
       toast.success(`${parts.join(' · ')} for ${studentDisplay}`);
+      if (overbooked > 0) toast.warning('Package is full: restored week left the package overbooked. Review the last scheduled lessons.');
     } else if (succeeded > 0 && failed > 0) {
       toast.warning(`Updated ${succeeded} · ${failed} failed`);
     } else {
@@ -286,7 +323,8 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
     }
 
     onChanged?.();
-    if (failed === 0) onOpenChange(false);
+    if (failed === 0 && closeAfter) onOpenChange(false);
+    else { setSelectedDates([]); setReloadKey((k) => k + 1); }
   };
 
   return (
@@ -330,12 +368,13 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
                 const skipped = !!existing?.skipped;
                 const completed = existing?.status === 'completed';
                 const active = selectedDates.includes(iso);
+                const locked = completed || skipped;
                 return (
-                  <button
+                  <div
                     key={iso}
-                    type="button"
-                    onClick={() => !completed && toggleDate(iso)}
-                    disabled={completed}
+                    role="button"
+                    tabIndex={locked ? -1 : 0}
+                    onClick={() => !locked && toggleDate(iso)}
                     className="w-full text-left rounded-md px-3 py-2 transition-colors flex items-center justify-between gap-2"
                     style={{
                       background: active ? 'rgba(74,124,89,0.25)' : 'rgba(255,255,255,0.04)',
@@ -343,14 +382,14 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
                         ? '1.5px solid #4a7c59'
                         : '1px solid rgba(255,255,255,0.08)',
                       opacity: completed ? 0.45 : 1,
-                      cursor: completed ? 'not-allowed' : 'pointer',
+                      cursor: locked ? 'default' : 'pointer',
                     }}
                   >
                     <span className="flex items-center gap-2.5">
                       <Checkbox
-                        checked={active}
-                        disabled={completed}
-                        onCheckedChange={() => !completed && toggleDate(iso)}
+                        checked={active || skipped}
+                        disabled={locked}
+                        onCheckedChange={() => !locked && toggleDate(iso)}
                         onClick={(e) => e.stopPropagation()}
                         className="border-[#F5F0E8]/40"
                       />
@@ -358,9 +397,19 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
                     </span>
                     <span className="flex items-center gap-1.5">
                       {skipped && (
-                        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#F0C040]/20 text-[#F0C040] border border-[#F0C040]/30">
-                          Skipped
-                        </span>
+                        <>
+                          <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#F0C040]/20 text-[#F0C040] border border-[#F0C040]/30">
+                            Skipped
+                          </span>
+                          <button
+                            type="button"
+                            disabled={working}
+                            onClick={(e) => { e.stopPropagation(); handleRestoreOne(iso); }}
+                            className="text-[10px] text-[#F5F0E8]/70 hover:text-[#F5F0E8] underline ml-1"
+                          >
+                            Restore
+                          </button>
+                        </>
                       )}
                       {completed && (
                         <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
@@ -368,7 +417,7 @@ export function SkipWeekModal({ open, onOpenChange, slot, studentProfile, onChan
                         </span>
                       )}
                     </span>
-                  </button>
+                  </div>
                 );
               })}
             </div>
