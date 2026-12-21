@@ -7,7 +7,8 @@ import { useLanguage } from '@/contexts/LanguageContext';
 export function EndsOnChip({ slot, className = '' }: { slot: any; className?: string }) {
   const { language } = useLanguage();
   const endsOn = slot?.ends_on ? String(slot.ends_on).substring(0, 10) : null;
-  if (!endsOn || endsOn <= getCancunToday()) return null;
+  // 2099+ is the app's "no end date" sentinel: nothing to show.
+  if (!endsOn || endsOn <= getCancunToday() || endsOn >= '2099-01-01') return null;
   const en = language === 'en';
   return (
     <span
