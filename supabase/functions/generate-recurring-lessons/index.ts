@@ -554,16 +554,27 @@ Deno.serve(async (req) => {
     // Protected lessons are never pruned: confirmed/declined by the student,
     // carrying notes, or synced to Google Calendar.
     const confirmedLessonIds = new Set<string>();
+    // `${lesson_id}|${student_id}` for students who answered "No voy" to that
+    // lesson. In a joint lesson the decliner was removed from
+    // lesson_attendees (confirm-attendance); the attendee sync below must
+    // never put them back from the slot's attendee list.
+    const declinedKeys = new Set<string>();
     {
       const ids = existingOccurrences.map((l: any) => l.id);
       for (let i = 0; i < ids.length; i += 200) {
-        const { data: confs } = await supabase
+        const { data: confs, error: confErr } = await supabase
           .from("lesson_confirmations")
-          .select("lesson_id")
+          .select("lesson_id, student_id, status")
           .in("lesson_id", ids.slice(i, i + 200));
-        for (const c of confs ?? []) confirmedLessonIds.add(c.lesson_id);
+        if (confErr) throw confErr;
+        for (const c of confs ?? []) {
+          confirmedLessonIds.add(c.lesson_id);
+          if (c.status === "declined") declinedKeys.add(`${c.lesson_id}|${c.student_id}`);
+        }
       }
     }
+    const attendeesFor = (lessonId: string, slot: any): string[] =>
+      slotAttendeeIds(slot).filter((id) => !declinedKeys.has(`${lessonId}|${id}`));
     const isProtected = (l: any): boolean =>
       confirmedLessonIds.has(l.id) ||
       !!(l.coach_notes && String(l.coach_notes).trim()) ||
@@ -897,7 +908,10 @@ Deno.serve(async (req) => {
             continue; // not desired → pruned in Step 3
           }
           desiredLessonIds.add(primary.id);
-          await syncLessonAttendees(supabase, primary.id, slotAttendeeIds(slot));
+          const wantedAttendees = attendeesFor(primary.id, slot);
+          if (wantedAttendees.length > 0) {
+            await syncLessonAttendees(supabase, primary.id, wantedAttendees);
+          }
           kept++;
         } else {
           desiredLessonIds.add(primary.id);

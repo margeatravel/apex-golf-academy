@@ -197,7 +197,7 @@ export function AdminCalendarBody() {
 
   const handleDeleteRecurring = async (slot: SlotItem) => {
     if (!slot.recurring_slot_id) return;
-    if (!confirm('Remove this recurring slot? Future weeks will no longer be auto-generated.')) return;
+    // Confirmed in SlotActionSheet (names the student + day/time, all weeks).
     const { error } = await supabase
       .from('recurring_lesson_slots')
       .update({ is_active: false })

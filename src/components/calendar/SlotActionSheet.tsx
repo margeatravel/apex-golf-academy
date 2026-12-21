@@ -83,8 +83,13 @@ export function SlotActionSheet(props: BaseProps) {
   // Removing a real open spot needs an explicit second step that says
   // exactly what disappears (every week vs one date) — never one tap.
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  // Removing a student's whole fixed schedule (all weeks) also needs an
+  // explicit second step naming the student and the weekly day/time, so it
+  // can't be confused with "Delete this lesson only" / "Skip this week".
+  const [confirmRemoveRecurring, setConfirmRemoveRecurring] = useState<SlotItem | null>(null);
   useEffect(() => {
     setConfirmRemoveOpen(false);
+    setConfirmRemoveRecurring(null);
   }, [open, slot?.id, emptyCell?.date]);
 
   const close = () => onOpenChange(false);
@@ -193,6 +198,38 @@ export function SlotActionSheet(props: BaseProps) {
         </DialogHeader>
 
         <div className="grid gap-2 mt-2">
+          {confirmRemoveRecurring && (() => {
+            const target = confirmRemoveRecurring;
+            const who = target.student_name || 'este alumno';
+            const weekday = WEEKDAYS_FULL[new Date(target.date + 'T12:00:00').getDay()];
+            return (
+              <>
+                <p className="text-[12px] text-red-200 px-1 leading-snug">
+                  <strong>¿Borrar el horario fijo de {who}?</strong> Se quita su horario de los{' '}
+                  {weekday} a las {fmtTime12h(target.start_time)} en <strong>todas las semanas</strong> y se
+                  borran todas sus clases futuras de ese horario.
+                </p>
+                <p className="text-[11px] text-[#F5F0E8]/65 px-1 leading-snug">
+                  Si solo no viene esta semana, usa "Skip this week" o "Delete this lesson only".
+                </p>
+                <Button
+                  onClick={wrap(() => onDeleteRecurring?.(target))}
+                  variant="outline"
+                  className="justify-start gap-2 border-red-500/60 bg-red-500/15 text-red-200 hover:bg-red-500/25"
+                >
+                  <Trash2 className="h-4 w-4" /> Sí, borrar todas las semanas
+                </Button>
+                <Button
+                  onClick={() => setConfirmRemoveRecurring(null)}
+                  variant="outline"
+                  className="justify-start gap-2"
+                >
+                  No, regresar
+                </Button>
+              </>
+            );
+          })()}
+          {!confirmRemoveRecurring && (<>
           {/* FIXED (recurring) — assigned to a student */}
           {slot.kind === 'fixed' && (
             <>
@@ -218,13 +255,6 @@ export function SlotActionSheet(props: BaseProps) {
                   <ExternalLink className="h-4 w-4" /> Open student profile
                 </Button>
               )}
-              <Button
-                onClick={wrap(() => onDeleteRecurring?.(slot))}
-                variant="outline"
-                className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
-              >
-                <Trash2 className="h-4 w-4" /> Remove recurring slot (all weeks)
-              </Button>
               {onDeleteLesson && (
                 <Button
                   onClick={wrap(() => onDeleteLesson(slot))}
@@ -234,6 +264,13 @@ export function SlotActionSheet(props: BaseProps) {
                   <Trash2 className="h-4 w-4" /> Delete this lesson only
                 </Button>
               )}
+              <Button
+                onClick={() => setConfirmRemoveRecurring(slot)}
+                variant="outline"
+                className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
+              >
+                <Trash2 className="h-4 w-4" /> Remove recurring slot (all weeks)
+              </Button>
             </>
           )}
 
@@ -329,7 +366,7 @@ export function SlotActionSheet(props: BaseProps) {
                       <Pencil className="h-4 w-4" /> Edit fixed schedule{who ? ` of ${who}` : ''}
                     </Button>
                     <Button
-                      onClick={wrap(() => onDeleteRecurring?.(asFixed))}
+                      onClick={() => setConfirmRemoveRecurring(asFixed)}
                       variant="outline"
                       className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
                     >
@@ -405,6 +442,7 @@ export function SlotActionSheet(props: BaseProps) {
               <ExternalLink className="h-4 w-4" /> Manage on Availability page
             </Button>
           )}
+          </>)}
         </div>
       </DialogContent>
     </Dialog>
