@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ArrowLeft, BarChart3, Play, User, Calendar, Eye, AlertCircle, Clock, CheckCircle, DollarSign, XCircle, ArrowRightLeft, Trash2, Share2, Pencil, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, Play, User, Calendar, Eye, AlertCircle, Clock, CheckCircle, DollarSign, XCircle, ArrowRightLeft, Trash2, Share2, Pencil, X, Link2, Copy, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -16,6 +16,8 @@ import { VideoCardMenu } from '@/components/VideoCardMenu';
 import { ReassignVideoModal } from '@/components/ReassignVideoModal';
 import { SignedMediaImg as SignedLessonImg, SignedMediaImg } from '@/components/SignedMedia';
 import { toast } from 'sonner';
+
+const ANALYSIS_CLIENT_LINK = 'https://margeagolfacademy.com/analisis';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -207,6 +209,48 @@ export default function AdminAnalysisRequests() {
       )}
 
       <main className="container mx-auto px-4 py-8 space-y-8">
+        {/* Shareable link for clients: sign up / log in → pay → upload swing */}
+        <div className="glass-card p-4 space-y-3" style={{ borderRadius: 16 }}>
+          <div className="flex items-center gap-2">
+            <Link2 className="h-4 w-4 text-gold-accent" />
+            <p className="text-sm font-semibold text-foreground">Link para clientes · Análisis de swing</p>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            El cliente crea su cuenta o inicia sesión, paga y sube su video. Te llega aquí.
+          </p>
+          <div className="rounded-lg px-3 py-2 text-sm font-mono break-all" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: '#F5F0E8' }}>
+            {ANALYSIS_CLIENT_LINK}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="btn-glass text-xs h-8 gap-1.5"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(ANALYSIS_CLIENT_LINK);
+                  toast.success('Link copiado');
+                } catch {
+                  toast.error('No se pudo copiar el link');
+                }
+              }}
+            >
+              <Copy className="h-3.5 w-3.5" /> Copiar link
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="btn-glass text-xs h-8 gap-1.5"
+              onClick={() => {
+                const msg = `Hola! Aquí puedes enviar tu video para el análisis de swing con el Coach: ${ANALYSIS_CLIENT_LINK}\n\nCrea tu cuenta, haz el pago y sube tu video.`;
+                window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+              }}
+            >
+              <MessageCircle className="h-3.5 w-3.5" /> Enviar por WhatsApp
+            </Button>
+          </div>
+        </div>
+
         {/* Summary stats */}
         {analysisRequests.length > 0 && (
           <div className="grid grid-cols-3 gap-3">
