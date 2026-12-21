@@ -6,7 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Search, Package as PackageIcon, Calendar, Plus } from 'lucide-react';
+import { Loader2, Search, Package as PackageIcon, Calendar } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { fmtMXN } from '@/lib/formatCurrency';
 import { toast } from 'sonner';
@@ -51,7 +51,10 @@ type LessonRow = {
 };
 
 export function LinkToARModal({ open, onOpenChange, excludePackageIds, excludeLessonIds, onLinked }: LinkToARModalProps) {
-  const [tab, setTab] = useState<'packages' | 'lessons' | 'new'>('packages');
+  // 'new' = add a receivable (default). 'link' = pull in an existing unpaid
+  // package/lesson (imported data) — secondary, behind a link.
+  const [mode, setMode] = useState<'new' | 'link'>('new');
+  const [tab, setTab] = useState<'packages' | 'lessons'>('packages');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -156,6 +159,7 @@ export function LinkToARModal({ open, onOpenChange, excludePackageIds, excludeLe
       setPriceEdits({});
       setSearch('');
       setTab('packages');
+      setMode('new');
       setBulkAmount('');
       setDraftKind('package');
       setDraftStudentQuery('');
@@ -244,6 +248,49 @@ export function LinkToARModal({ open, onOpenChange, excludePackageIds, excludeLe
     });
   };
 
+  const canCreate =
+    !creatingDraft &&
+    !!draftStudentId &&
+    parseFloat(draftAmount) > 0 &&
+    (draftKind === 'lesson' || parseInt(draftPackageSize, 10) > 0);
+  const handleCreate = async () => {
+                  if (!draftStudentId) return;
+                  setCreatingDraft(true);
+                  try {
+                    const amt = parseFloat(draftAmount) || 0;
+                    // Clase individual = 1-class package: it shows up in the
+                    // student's packages (bookable now) and in AR until paid.
+                    const size = draftKind === 'package' ? (parseInt(draftPackageSize, 10) || 0) : 1;
+                    const baseName = draftKind === 'package' ? `${size}-Lesson Package` : 'Clase individual';
+                    const { error } = await supabase
+                      .from('class_packages')
+                      .insert({
+                        user_id: draftStudentId,
+                        package_name: draftNotes ? `${baseName} — ${draftNotes}` : baseName,
+                        package_size: size,
+                        classes_remaining: size,
+                        classes_used: 0,
+                        price: amt,
+                        amount_paid: 0,
+                        payment_status: 'pending',
+                        is_active: true,
+                        imported: false,
+                        ar_status: 'active_pending',
+                      } as any);
+                    if (error) throw error;
+                    toast.success('Agregado a cuentas por cobrar', {
+                      description: `${draftKind === 'package' ? `Paquete de ${size} clases` : 'Clase individual'} para ${draftStudentName} · ${fmtMXN(amt)}`,
+                    });
+                    onLinked?.();
+                    onOpenChange(false);
+                  } catch (e: any) {
+                    console.error(e);
+                    toast.error('No se pudo agregar', { description: e?.message });
+                  } finally {
+                    setCreatingDraft(false);
+                  }
+  };
+
   const handleLink = async () => {
     if (totalCount === 0) return;
     setSaving(true);
@@ -294,14 +341,140 @@ export function LinkToARModal({ open, onOpenChange, excludePackageIds, excludeLe
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[calc(100vw-1rem)] sm:max-w-3xl max-h-[85vh] flex flex-col gap-3 overflow-hidden p-4 sm:p-6">
+      <DialogContent className={`max-w-[calc(100vw-1rem)] ${mode === 'new' ? 'sm:max-w-lg' : 'sm:max-w-3xl'} max-h-[85vh] flex flex-col gap-3 overflow-hidden p-4 sm:p-6`}>
         <DialogHeader className="shrink-0">
-          <DialogTitle>Agregar a Accounts Receivable</DialogTitle>
+          <DialogTitle>{mode === 'new' ? 'Agregar cuenta por cobrar' : 'Vincular existente'}</DialogTitle>
           <DialogDescription>
-            Vincula paquetes o clases existentes, o crea un pendiente nuevo de paquete/clase para activar más tarde.
+            {mode === 'new'
+              ? 'Crea el paquete o la clase para el alumno. Queda activo y aparece en cuentas por cobrar hasta que pague.'
+              : 'Paquetes o clases que ya existen sin pagar y no aparecen en cuentas por cobrar.'}
           </DialogDescription>
         </DialogHeader>
 
+        {mode === 'new' && (
+          <div className="space-y-3 overflow-y-auto min-h-0">
+              {/* Kind toggle */}
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant={draftKind === 'package' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setDraftKind('package')}
+                  className="gap-1.5"
+                >
+                  <PackageIcon className="h-4 w-4" /> Paquete
+                </Button>
+                <Button
+                  type="button"
+                  variant={draftKind === 'lesson' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setDraftKind('lesson')}
+                  className="gap-1.5"
+                >
+                  <Calendar className="h-4 w-4" /> Clase individual
+                </Button>
+              </div>
+
+              {/* Student picker */}
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-muted-foreground">Estudiante</label>
+                {draftStudentId ? (
+                  <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
+                    <span className="text-sm font-medium truncate">{draftStudentName}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => { setDraftStudentId(null); setDraftStudentName(''); setDraftStudentQuery(''); }}
+                    >
+                      Cambiar
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <Input
+                      placeholder="Buscar por nombre o email…"
+                      value={draftStudentQuery}
+                      onChange={(e) => setDraftStudentQuery(e.target.value)}
+                      className="h-9"
+                    />
+                    {draftStudentQuery.trim().length > 0 && (
+                      <div className="mt-1 max-h-48 overflow-y-auto rounded-md border bg-popover">
+                        {allProfiles
+                          .filter((p) => {
+                            const q = draftStudentQuery.trim().toLowerCase();
+                            return (
+                              p.full_name.toLowerCase().includes(q) ||
+                              p.email.toLowerCase().includes(q)
+                            );
+                          })
+                          .slice(0, 30)
+                          .map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              className="w-full text-left px-3 py-2 hover:bg-muted/60 text-sm"
+                              onClick={() => {
+                                setDraftStudentId(p.id);
+                                setDraftStudentName(p.full_name || p.email);
+                              }}
+                            >
+                              <p className="font-medium truncate">{p.full_name || '(sin nombre)'}</p>
+                              <p className="text-xs text-muted-foreground truncate">{p.email}</p>
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {draftKind === 'package' && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-muted-foreground">Clases del paquete</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    value={draftPackageSize}
+                    onChange={(e) => setDraftPackageSize(e.target.value)}
+                    className="h-9"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-muted-foreground">
+                  {draftKind === 'package' ? 'Precio del paquete (MXN)' : 'Precio de la clase (MXN)'}
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  inputMode="decimal"
+                  value={draftAmount}
+                  onChange={(e) => setDraftAmount(e.target.value)}
+                  placeholder="0"
+                  className="h-9"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-muted-foreground">Notas (opcional)</label>
+                <Input
+                  value={draftNotes}
+                  onChange={(e) => setDraftNotes(e.target.value)}
+                  placeholder="Ej. cliente confirmó por WhatsApp"
+                  className="h-9"
+                />
+              </div>
+
+          </div>
+        )}
+
+        {mode === 'link' && (<>
         <div className="relative shrink-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
@@ -313,7 +486,7 @@ export function LinkToARModal({ open, onOpenChange, excludePackageIds, excludeLe
         </div>
 
         <Tabs value={tab} onValueChange={(v) => setTab(v as any)} className="flex-1 flex flex-col min-h-0">
-          <TabsList className="grid grid-cols-3 shrink-0">
+          <TabsList className="grid grid-cols-2 shrink-0">
             <TabsTrigger value="packages" className="gap-1.5">
               <PackageIcon className="h-4 w-4" />
               Packages ({filteredPkgs.length})
@@ -321,10 +494,6 @@ export function LinkToARModal({ open, onOpenChange, excludePackageIds, excludeLe
             <TabsTrigger value="lessons" className="gap-1.5">
               <Calendar className="h-4 w-4" />
               Lessons ({filteredLessons.length})
-            </TabsTrigger>
-            <TabsTrigger value="new" className="gap-1.5">
-              <Plus className="h-4 w-4" />
-              Nuevo pendiente
             </TabsTrigger>
           </TabsList>
 
@@ -455,213 +624,52 @@ export function LinkToARModal({ open, onOpenChange, excludePackageIds, excludeLe
             </ScrollArea>
           </TabsContent>
 
-          <TabsContent value="new" className="flex-1 min-h-0 mt-3 data-[state=inactive]:hidden data-[state=active]:flex flex-col">
-            <div className="rounded-md border p-3 flex-1 min-h-0 overflow-y-auto space-y-3">
-              {/* Kind toggle */}
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  type="button"
-                  variant={draftKind === 'package' ? 'default' : 'outline'}
-                  size="sm"
-                  onClick={() => setDraftKind('package')}
-                  className="gap-1.5"
-                >
-                  <PackageIcon className="h-4 w-4" /> Paquete
-                </Button>
-                <Button
-                  type="button"
-                  variant={draftKind === 'lesson' ? 'default' : 'outline'}
-                  size="sm"
-                  onClick={() => setDraftKind('lesson')}
-                  className="gap-1.5"
-                >
-                  <Calendar className="h-4 w-4" /> Clase individual
-                </Button>
-              </div>
+        </Tabs>
+        </>)}
 
-              {/* Student picker */}
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Estudiante</label>
-                {draftStudentId ? (
-                  <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
-                    <span className="text-sm font-medium truncate">{draftStudentName}</span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 text-xs"
-                      onClick={() => { setDraftStudentId(null); setDraftStudentName(''); setDraftStudentQuery(''); }}
-                    >
-                      Cambiar
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <Input
-                      placeholder="Buscar por nombre o email…"
-                      value={draftStudentQuery}
-                      onChange={(e) => setDraftStudentQuery(e.target.value)}
-                      className="h-9"
-                    />
-                    {draftStudentQuery.trim().length > 0 && (
-                      <div className="absolute z-50 mt-1 left-0 right-0 max-h-48 overflow-y-auto rounded-md border bg-popover shadow-lg">
-                        {allProfiles
-                          .filter((p) => {
-                            const q = draftStudentQuery.trim().toLowerCase();
-                            return (
-                              p.full_name.toLowerCase().includes(q) ||
-                              p.email.toLowerCase().includes(q)
-                            );
-                          })
-                          .slice(0, 30)
-                          .map((p) => (
-                            <button
-                              key={p.id}
-                              type="button"
-                              className="w-full text-left px-3 py-2 hover:bg-muted/60 text-sm"
-                              onClick={() => {
-                                setDraftStudentId(p.id);
-                                setDraftStudentName(p.full_name || p.email);
-                              }}
-                            >
-                              <p className="font-medium truncate">{p.full_name || '(sin nombre)'}</p>
-                              <p className="text-xs text-muted-foreground truncate">{p.email}</p>
-                            </button>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {draftKind === 'package' && (
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-muted-foreground">Tamaño de paquete (clases)</label>
-                  <Input
-                    type="number"
-                    min={1}
-                    step={1}
-                    inputMode="numeric"
-                    value={draftPackageSize}
-                    onChange={(e) => setDraftPackageSize(e.target.value)}
-                    className="h-9"
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">
-                  {draftKind === 'package' ? 'Precio total (MXN)' : 'Monto (MXN)'}
-                </label>
-                <Input
-                  type="number"
-                  min={0}
-                  step="any"
-                  inputMode="decimal"
-                  value={draftAmount}
-                  onChange={(e) => setDraftAmount(e.target.value)}
-                  placeholder="0"
-                  className="h-9"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Notas (opcional)</label>
-                <Input
-                  value={draftNotes}
-                  onChange={(e) => setDraftNotes(e.target.value)}
-                  placeholder="Ej. cliente confirmó por WhatsApp"
-                  className="h-9"
-                />
-              </div>
-
-              <p className="text-xs text-muted-foreground">
-                Los pendientes no consumen clases ni aparecen en el calendario hasta activarlos.
-              </p>
-
-              <Button
-                type="button"
-                className="w-full"
-                disabled={
-                  creatingDraft ||
-                  !draftStudentId ||
-                  !(parseFloat(draftAmount) > 0) ||
-                  (draftKind === 'package' && !(parseInt(draftPackageSize, 10) > 0))
-                }
-                onClick={async () => {
-                  if (!draftStudentId) return;
-                  setCreatingDraft(true);
-                  try {
-                    const amt = parseFloat(draftAmount) || 0;
-                    if (draftKind === 'package') {
-                      const size = parseInt(draftPackageSize, 10) || 0;
-                      const { error } = await supabase
-                        .from('class_packages')
-                        .insert({
-                          user_id: draftStudentId,
-                          package_name: draftNotes
-                            ? `${size}-Lesson Package — ${draftNotes}`
-                            : `${size}-Lesson Package`,
-                          package_size: size,
-                          classes_remaining: size,
-                          classes_used: 0,
-                          price: amt,
-                          amount_paid: 0,
-                          payment_status: 'pending',
-                          is_active: true,
-                          imported: false,
-                          ar_status: 'active_pending',
-                        } as any);
-                      if (error) throw error;
-                    } else {
-                      const { error } = await supabase
-                        .from('lessons')
-                        .insert({
-                          student_id: draftStudentId,
-                          lesson_date: null,
-                          lesson_time: null,
-                          lesson_type: 'Lesson',
-                          status: 'scheduled',
-                          revenue: amt,
-                          imported: false,
-                          ar_status: 'active',
-                          coach_notes: draftNotes || null,
-                        } as any);
-                      if (error) throw error;
-                    }
-                    toast.success('Pendiente creado');
-                    onLinked?.();
-                    onOpenChange(false);
-                  } catch (e: any) {
-                    console.error(e);
-                    toast.error('No se pudo crear el pendiente', { description: e?.message });
-                  } finally {
-                    setCreatingDraft(false);
-                  }
-                }}
-              >
-                {creatingDraft && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-                Crear pendiente
+        {mode === 'new' ? (
+          <DialogFooter className="shrink-0 flex sm:justify-between items-center gap-3 border-t pt-3 bg-background">
+            <button
+              type="button"
+              onClick={() => setMode('link')}
+              className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            >
+              ¿Ya existe el paquete o la clase? Vincular existente
+            </button>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => onOpenChange(false)} disabled={creatingDraft}>Cancelar</Button>
+              <Button onClick={handleCreate} disabled={!canCreate}>
+                {creatingDraft && <Loader2 className="h-4 w-4 animate-spin" />}
+                Agregar
               </Button>
             </div>
-          </TabsContent>
-        </Tabs>
-
-        <DialogFooter className="shrink-0 flex sm:justify-between items-center gap-3 border-t pt-3 bg-background">
-          <p className="text-sm text-muted-foreground">
-            {totalCount === 0
-              ? 'Nothing selected'
-              : <>Selected <strong className="text-foreground">{totalCount}</strong> · <strong className="text-warning">{fmtMXN(totalSelected)}</strong></>
-            }
-          </p>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
-            <Button onClick={handleLink} disabled={saving || totalCount === 0}>
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              Link to AR
-            </Button>
-          </div>
-        </DialogFooter>
+          </DialogFooter>
+        ) : (
+          <DialogFooter className="shrink-0 flex sm:justify-between items-center gap-3 border-t pt-3 bg-background">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMode('new')}
+                className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              >
+                ← Nueva
+              </button>
+              <p className="text-sm text-muted-foreground">
+                {totalCount === 0
+                  ? 'Nada seleccionado'
+                  : <>Seleccionados <strong className="text-foreground">{totalCount}</strong> · <strong className="text-warning">{fmtMXN(totalSelected)}</strong></>
+                }
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancelar</Button>
+              <Button onClick={handleLink} disabled={saving || totalCount === 0}>
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                Vincular
+              </Button>
+            </div>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );
