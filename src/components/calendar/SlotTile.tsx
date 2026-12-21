@@ -54,6 +54,8 @@ export function SlotTile({ slot, compact = false, onClick }: Props) {
         ? `✓ ${confirmation.confirmed}/${confirmation.total}`
         : 'Sin confirmar';
 
+  const conflictNames = slot.conflict_with ?? [];
+  const hasConflict = conflictNames.length > 0;
   return (
     <button
       type="button"
@@ -62,15 +64,17 @@ export function SlotTile({ slot, compact = false, onClick }: Props) {
       style={{
         position: 'relative',
         background: style.bg,
-        border: style.border,
-        borderLeft: isPaidSub && tierStyle ? `3px solid ${tierStyle.accent}` : style.border,
+        border: hasConflict ? '1.5px solid #ef4444' : style.border,
+        borderLeft: hasConflict
+          ? '1.5px solid #ef4444'
+          : isPaidSub && tierStyle ? `3px solid ${tierStyle.accent}` : style.border,
         color: style.text,
         padding: compact ? '4px 6px' : '6px 8px',
         opacity: muted ? 0.75 : 1,
       }}
       title={`${fmtTime12h(slot.start_time)} · ${primary}${sub ? ' · ' + sub : ''}${
         isShared ? ` · Shared with ${sharedNames.join(', ')}` : ''
-      }`}
+      }${hasConflict ? ` · Choque con ${conflictNames.join(', ')}` : ''}`}
     >
       {hasRemaining && (
         <span
@@ -176,6 +180,17 @@ export function SlotTile({ slot, compact = false, onClick }: Props) {
       {sub && !compact && (
         <div className="truncate" style={{ fontSize: 10, opacity: 0.75 }}>
           {sub}
+        </div>
+      )}
+      {hasConflict && (
+        <div className="mt-1">
+          <span
+            className="inline-block rounded px-1 py-[1px] font-semibold"
+            style={{ color: '#fecaca', background: 'rgba(239,68,68,0.22)', border: '1px solid rgba(239,68,68,0.55)', fontSize: 9, lineHeight: 1.2 }}
+            title={`Este horario también le toca a ${conflictNames.join(', ')} esta semana. Decide quién viene (skip a uno).`}
+          >
+            Choque: {conflictNames.join(', ')}
+          </span>
         </div>
       )}
       {showConfirmation && confirmationTone && (

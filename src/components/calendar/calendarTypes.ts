@@ -55,6 +55,12 @@ export interface SlotItem {
    * deleting would destroy the student's whole recurring slot.
    */
   open_gap_reason?: 'skipped_week' | 'off_cadence' | 'package_exhausted' | null;
+  /**
+   * Other students whose fixed schedule ALSO falls on this date+time
+   * (interleaved cadences that collide this week). Only one lesson can exist
+   * per coach/time, so the coach decides who comes (e.g. skip one).
+   */
+  conflict_with?: string[];
   /** Original source row, for downstream actions/edits. */
   raw?: any;
 }

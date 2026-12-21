@@ -357,6 +357,8 @@ export function useCalendarWeek(weekDates: Date[]) {
 
       // 1) Project recurring slots onto each date in the week
       const offWeek: Array<{ iso: string; r: any }> = [];
+      // Interleaved cadences that land on the same date+time this week.
+      const collisions: Array<{ iso: string; t: string; name: string }> = [];
       for (const iso of dateList) {
         const wd = weekdayOf(iso);
         for (const r of recurring || []) {
@@ -401,6 +403,9 @@ export function useCalendarWeek(weekDates: Date[]) {
           // in lessonAt for that slot (or step 2) instead of rendering it
           // under this one and double-booking the tile.
           if (lessonHere?.recurring_slot_id && lessonHere.recurring_slot_id !== r.id) {
+            if (!lessonHere.skipped && !isPastDate(iso)) {
+              collisions.push({ iso, t, name: nameOf((r as any).student_id) });
+            }
             continue;
           }
 
@@ -520,7 +525,18 @@ export function useCalendarWeek(weekDates: Date[]) {
             // cadences, neither with a concrete lesson yet). Don't stack a
             // second tile on it; the older slot renders first by sort order.
             const recBlocking = getSlotBlockedBy(t, map[iso] || []);
-            if (recBlocking) continue;
+            if (recBlocking) {
+              if (
+                recBlocking.kind === 'fixed' &&
+                recBlocking.start_time === t &&
+                recBlocking.recurring_slot_id &&
+                recBlocking.recurring_slot_id !== r.id &&
+                !isPastDate(iso)
+              ) {
+                collisions.push({ iso, t, name: nameOf((r as any).student_id) });
+              }
+              continue;
+            }
             if (findCoveringLesson(iso, t)) continue;
             map[iso].push({
               id: `rec-${r.id}-${iso}`,
@@ -719,6 +735,16 @@ export function useCalendarWeek(weekDates: Date[]) {
           );
         }
         map[iso].sort((a, b) => a.start_time.localeCompare(b.start_time));
+        // Flag the tile that owns a collided time with the other student(s).
+        for (const c of collisions) {
+          if (c.iso !== iso) continue;
+          const tile = map[iso].find(
+            (x) => x.start_time === c.t && (x.kind === 'fixed' || x.kind === 'one_time'),
+          );
+          if (tile && !(tile.conflict_with ?? []).includes(c.name)) {
+            tile.conflict_with = [...(tile.conflict_with ?? []), c.name];
+          }
+        }
       }
 
       return map;

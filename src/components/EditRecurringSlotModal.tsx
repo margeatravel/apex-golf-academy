@@ -45,7 +45,8 @@ import { EndsOnField } from '@/components/recurring/EndsOnField';
 import { PauseSlotControl } from '@/components/recurring/PauseSlotControl';
 import { ReassignConflictDialog, type ReassignChoice } from '@/components/recurring/ReassignConflictDialog';
 import { CadenceSelect } from '@/components/recurring/CadenceSelect';
-import { mondayOf, firstWeekdayOnOrAfter } from '@/lib/recurringCadence';
+import { CadencePreview } from '@/components/recurring/CadencePreview';
+import { mondayOf, firstWeekdayOnOrAfter, coincidenceWeeks } from '@/lib/recurringCadence';
 
 interface Slot {
   id: string;
@@ -108,6 +109,8 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
   const [duration, setDuration] = useState('60');
   const [lessonType, setLessonType] = useState('Range');
   const [intervalWeeks, setIntervalWeeks] = useState(1);
+  // Start week picked from the interleave preview ("Usar sugerencia").
+  const [anchorOverride, setAnchorOverride] = useState<string | null>(null);
   const [packageId, setPackageId] = useState<string>('');
   const [packages, setPackages] = useState<LinkablePackage[]>([]);
   const [loadingPackages, setLoadingPackages] = useState(false);
@@ -159,6 +162,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       setIntervalWeeks(
         Number((isPendingSegment && sp.pending_interval_weeks) || sp.interval_weeks || 1),
       );
+      setAnchorOverride(null);
       setNoPackageOverride(!slot.package_id);
       setNoPackageIntentional(!!slot.no_package_intentional);
       setKeepOldTimeOpen(true);
@@ -267,7 +271,24 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       (parseInt(duration, 10) !== (slotAny.duration_minutes ?? 60) ||
         lessonType !== (slotAny.lesson_type ?? 'Range') ||
         (noPackageOverride ? null : packageId || null) !== (slotAny.package_id ?? null) ||
-        intervalWeeks !== Number(slotAny.interval_weeks ?? 1)));
+        intervalWeeks !== Number(slotAny.interval_weeks ?? 1) ||
+        (!!anchorOverride && anchorOverride !== (slotAny.interval_anchor ?? null))));
+
+  // Cadence anchor the save would write (mirrors handleSave), for the preview.
+  const previewBaseIW = Number(
+    (isPendingSegment ? slotAny?.pending_interval_weeks ?? slotAny?.interval_weeks : slotAny?.interval_weeks) ?? 1,
+  );
+  const previewBaseIA =
+    (isPendingSegment ? slotAny?.pending_interval_anchor ?? slotAny?.interval_anchor : slotAny?.interval_anchor) ?? null;
+  const previewAnchor: string | null =
+    intervalWeeks <= 1
+      ? null
+      : anchorOverride ??
+        (parseInt(weekday, 10) === baseWeekday && intervalWeeks === previewBaseIW
+          ? previewBaseIA
+          : applyMode !== 'now' && effectiveDate
+          ? mondayOf(effectiveDate)
+          : mondayOf(firstWeekdayOnOrAfter(getCancunToday(), parseInt(weekday, 10))));
 
   // Earliest end date: the start date in effect (edited start, else the
   // slot's future start, else today).
@@ -372,7 +393,9 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       const weekdayChanged = newWeekday !== baseWeekday;
       const cadenceChanged = intervalWeeks !== baseIntervalWeeks;
       const intervalAnchor =
-        !weekdayChanged && !cadenceChanged
+        anchorOverride && intervalWeeks > 1
+          ? anchorOverride
+          : !weekdayChanged && !cadenceChanged
           ? baseIntervalAnchor
           : scheduled
           ? mondayOf(effectiveDate)
@@ -402,6 +425,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         timeChanged ||
         durationExtended ||
         cadenceMoreFrequent ||
+        !!anchorOverride ||
         (scheduled && !segmentEdit)
       ) {
         const clashSlots = (
@@ -417,6 +441,23 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             intervalAnchor,
           })
         ).filter((c) => c.slotId !== reassign?.conflict.slotId);
+        // Interleaved cadences that only coincide some weeks (e.g. every 2
+        // vs every 3): allowed. Those dates show "Choque" in red on the live
+        // calendar and the coach decides who comes that week.
+        const partialOnly =
+          clashSlots.length > 0 &&
+          clashSlots.every((c: any) => coincidenceWeeks(intervalWeeks, c.intervalWeeks ?? 1) > 1);
+        if (partialOnly && !reassign) {
+          const names = clashSlots.map((c) => c.studentName).join(', ');
+          const ok = window.confirm(
+            `Este horario choca algunas semanas con ${names}. Esas fechas saldrán en rojo en el calendario para que decidas quién viene. ¿Guardar de todas formas?`,
+          );
+          if (!ok) {
+            setSaving(false);
+            return;
+          }
+          clashSlots.length = 0;
+        }
         if (clashSlots.length === 1 && !reassign) {
           // Exactly one student in the way: offer to reassign them instead of failing.
           setReassignConflict(clashSlots[0]);
@@ -825,7 +866,26 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
           </div>
 
           {!isCurrentSegment && (
-            <CadenceSelect value={intervalWeeks} onChange={setIntervalWeeks} />
+            <CadenceSelect
+              value={intervalWeeks}
+              onChange={(v) => {
+                setIntervalWeeks(v);
+                setAnchorOverride(null);
+              }}
+            />
+          )}
+          {!isCurrentSegment && slot && (
+            <CadencePreview
+              slotId={slot.id}
+              coachId={slot.coach_id ?? user?.id ?? null}
+              weekday={parseInt(weekday, 10)}
+              startTime={startTime}
+              durationMinutes={parseInt(duration, 10) || 60}
+              lessonType={lessonType}
+              intervalWeeks={intervalWeeks}
+              anchor={previewAnchor}
+              onPickAnchor={setAnchorOverride}
+            />
           )}
 
           <div className="space-y-2">
