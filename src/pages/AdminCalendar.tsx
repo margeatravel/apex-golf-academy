@@ -1,4 +1,4 @@
-import { deleteRecurringOccurrence } from '@/lib/materializeRecurringLesson';
+import { deleteRecurringOccurrence, materializeRecurringLesson } from '@/lib/materializeRecurringLesson';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { GlobalSearch } from '@/components/GlobalSearch';
@@ -136,9 +136,31 @@ export default function AdminCalendar() {
   const handleEditRecurringFromAction = (slot: SlotItem) => {
     setEditRecurring(slot.raw?.recurring ?? null);
   };
-  const handleEditLessonFromAction = (slot: SlotItem) => {
+  const handleEditLessonFromAction = async (slot: SlotItem) => {
     if (slot.raw?.lesson) {
       setEditLesson(slot.raw.lesson);
+      return;
+    }
+    // Projected recurring occurrence with no lessons row yet (e.g. a slot
+    // without a package, which the daily generator skips): create the row for
+    // that date first, then open the editor on it. Previously this did nothing.
+    const recId = slot.recurring_slot_id ?? (slot.raw as any)?.recurring?.id ?? null;
+    if (!recId || !slot.date) {
+      toast.error('No se encontró la clase para editar');
+      return;
+    }
+    try {
+      const lessonId = await materializeRecurringLesson(recId, slot.date);
+      const { data, error } = await supabase
+        .from('lessons')
+        .select('id, student_id, lesson_date, lesson_time, duration_minutes, lesson_type, status, revenue, recurring_slot_id, skipped, skip_keep_closed, invitee_name, package_id')
+        .eq('id', lessonId)
+        .single();
+      if (error) throw error;
+      setEditLesson(data);
+      refreshAll();
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo abrir la clase');
     }
   };
 
