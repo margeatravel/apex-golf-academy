@@ -65,7 +65,7 @@ export function HandicapProgress() {
           <TrendingUp className="h-4 w-4 text-accent" />{es ? 'Mi handicap' : 'My handicap'}
         </h2>
         <Button asChild variant="ghost" size="sm" className="text-xs text-muted-foreground gap-1.5">
-          <Link to="/profile"><Pencil className="h-3 w-3" />{es ? 'Editar meta' : 'Edit goal'}</Link>
+          <Link to="/profile?tab=golf"><Pencil className="h-3 w-3" />{es ? 'Editar meta' : 'Edit goal'}</Link>
         </Button>
       </div>
       <div className="grid grid-cols-3 divide-x divide-border mb-4">

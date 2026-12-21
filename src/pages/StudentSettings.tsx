@@ -12,11 +12,11 @@ import { useStudentPreview } from '@/contexts/StudentPreviewContext';
 import { StudentSubscriptionSection } from '@/components/StudentSubscriptionSection';
 import { PushNotificationsToggle } from '@/components/PushNotificationsToggle';
 import { ChangePasswordSection } from '@/components/ChangePasswordSection';
-import { ParentAccessManager } from '@/components/ParentAccessManager';
+import { GoogleCalendarConnect } from '@/components/GoogleCalendarConnect';
 
 /**
  * Student Settings screen — subscription, notifications, password and
- * family access. These sections used to live in the Profile page and keep
+ * calendar. These sections used to live in the Profile page and keep
  * their original components and logic.
  */
 export default function StudentSettings() {
@@ -88,7 +88,7 @@ export default function StudentSettings() {
 
         <ChangePasswordSection />
 
-        {profile?.id && <ParentAccessManager studentId={profile.id} />}
+        <GoogleCalendarConnect />
       </main>
 
       <SocialFooter />
