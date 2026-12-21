@@ -96,7 +96,7 @@ export function PauseSlotControl({ slot, onDone, className = '' }: { slot: any; 
     return (
       <span className={`${chip} ${className}`} style={{ background: 'rgba(148,163,184,0.2)', color: '#cbd5e1', fontSize: 9 }}>
         <Pause className="h-2.5 w-2.5" />
-        {en ? `Paused until ${formatShortDate(paused!, 'en')}` : `Pausado hasta ${formatShortDate(paused!, 'es')}`}
+        {String(paused!).substring(0, 10) >= '2099-01-01' ? (en ? 'Paused indefinitely' : 'Pausa indefinida') : en ? `Paused until ${formatShortDate(paused!, 'en')}` : `Pausado hasta ${formatShortDate(paused!, 'es')}`}
         <button
           type="button"
           disabled={busy}

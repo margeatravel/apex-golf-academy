@@ -1043,14 +1043,16 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                     className="rounded border border-white/5 bg-white/[0.03] hover:bg-white/10 transition-colors px-2 py-1.5 cursor-pointer"
                                     title="Click for actions"
                                   >
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div className="min-w-0 text-xs font-semibold text-foreground truncate">
-                                        {name}
-                                        <span className="text-muted-foreground font-normal"> · {fmtTime(s.start_time)}</span>
-                                      </div>
-                                      <span className="text-[11px] text-muted-foreground shrink-0">
-                                        Pausado hasta {formatShortDate(pausedUntil, 'es')}
-                                      </span>
+                                    {/* Full name on its own line (it used to be truncated to "J…"
+                                        next to the pause label). */}
+                                    <div className="text-xs font-semibold text-foreground break-words leading-snug">
+                                      {name}
+                                    </div>
+                                    <div className="text-[11px] text-muted-foreground mt-0.5">
+                                      {fmtTime(s.start_time)} ·{' '}
+                                      {pausedUntil >= '2099-01-01'
+                                        ? 'Pausa indefinida'
+                                        : `Pausado hasta ${formatShortDate(pausedUntil, 'es')}`}
                                     </div>
                                     <div className="text-[11px] text-muted-foreground/80 truncate mt-0.5">
                                       {pausedHasMove && pausedMove ? `Cambia ${formatShortDate(pausedMove.effectiveDate, 'es')} · ` : ''}
