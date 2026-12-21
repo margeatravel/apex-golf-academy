@@ -301,6 +301,24 @@ export function SlotActionSheet(props: BaseProps) {
               >
                 <CalendarPlus className="h-4 w-4" /> Book a one-time lesson here
               </Button>
+              {slot.open_gap_reason === 'skipped_week' && (slot.raw as any)?.recurring?.id && (
+                <Button
+                  onClick={wrap(() => {
+                    const r = (slot.raw as any).recurring;
+                    onSkipWeek?.({
+                      ...slot,
+                      recurring_slot_id: r.id,
+                      student_id: r.student_id,
+                      student_name: (slot.raw as any).skipped_student_name ?? null,
+                    });
+                  })}
+                  variant="outline"
+                  className="justify-start gap-2"
+                >
+                  <CalendarOff className="h-4 w-4" />
+                  Restore this week{(slot.raw as any)?.skipped_student_name ? ` (${(slot.raw as any).skipped_student_name})` : ''}
+                </Button>
+              )}
             </>
           )}
           {slot.kind === 'open' && !isPast && !derivedGap && !confirmRemoveOpen && (

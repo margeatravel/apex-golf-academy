@@ -463,7 +463,13 @@ export function useCalendarWeek(weekDates: Date[]) {
                   student_id: null,
                   student_name: null,
                   recurring_slot_id: null,
-                  raw: { recurring: r },
+                  // Who skipped this week — lets the action sheet offer
+                  // "Restore this week" (the skipped tile itself is hidden).
+                  raw: {
+                    recurring: r,
+                    lesson: lessonHere,
+                    skipped_student_name: nameOf(lessonHere.student_id ?? r.student_id, lessonHere.invitee_name),
+                  } as any,
                 });
               }
             }
