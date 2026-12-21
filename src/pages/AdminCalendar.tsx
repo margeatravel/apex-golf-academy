@@ -240,9 +240,11 @@ export default function AdminCalendar() {
         return toast.error(t('coachUi.openSpotOtherCoach'));
       }
     } else if (recurringId) {
+      // Never hard-delete a student's fixed schedule from an "open spot"
+      // action: deactivate it instead so it can always be recovered.
       const { data, error } = await supabase
         .from('recurring_lesson_slots')
-        .delete()
+        .update({ is_active: false } as any)
         .eq('id', recurringId)
         .eq('coach_id', user.id)
         .select('id');

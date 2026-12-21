@@ -301,24 +301,43 @@ export function SlotActionSheet(props: BaseProps) {
               >
                 <CalendarPlus className="h-4 w-4" /> Book a one-time lesson here
               </Button>
-              {slot.open_gap_reason === 'skipped_week' && (slot.raw as any)?.recurring?.id && (
-                <Button
-                  onClick={wrap(() => {
-                    const r = (slot.raw as any).recurring;
-                    onSkipWeek?.({
-                      ...slot,
-                      recurring_slot_id: r.id,
-                      student_id: r.student_id,
-                      student_name: (slot.raw as any).skipped_student_name ?? null,
-                    });
-                  })}
-                  variant="outline"
-                  className="justify-start gap-2"
-                >
-                  <CalendarOff className="h-4 w-4" />
-                  Restore this week{(slot.raw as any)?.skipped_student_name ? ` (${(slot.raw as any).skipped_student_name})` : ''}
-                </Button>
-              )}
+              {(slot.raw as any)?.recurring?.id && (() => {
+                const r = (slot.raw as any).recurring;
+                const who = (slot.raw as any).skipped_student_name as string | null | undefined;
+                const asFixed: SlotItem = {
+                  ...slot,
+                  recurring_slot_id: r.id,
+                  student_id: r.student_id,
+                  student_name: who ?? null,
+                };
+                return (
+                  <>
+                    {slot.open_gap_reason === 'skipped_week' && (
+                      <Button
+                        onClick={wrap(() => onSkipWeek?.(asFixed))}
+                        variant="outline"
+                        className="justify-start gap-2"
+                      >
+                        <CalendarOff className="h-4 w-4" /> Restore this week{who ? ` (${who})` : ''}
+                      </Button>
+                    )}
+                    <Button
+                      onClick={wrap(() => onEditRecurring?.(asFixed))}
+                      variant="outline"
+                      className="justify-start gap-2"
+                    >
+                      <Pencil className="h-4 w-4" /> Edit fixed schedule{who ? ` of ${who}` : ''}
+                    </Button>
+                    <Button
+                      onClick={wrap(() => onDeleteRecurring?.(asFixed))}
+                      variant="outline"
+                      className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
+                    >
+                      <Trash2 className="h-4 w-4" /> Remove fixed schedule{who ? ` of ${who}` : ''} (all weeks)
+                    </Button>
+                  </>
+                );
+              })()}
             </>
           )}
           {slot.kind === 'open' && !isPast && !derivedGap && !confirmRemoveOpen && (
