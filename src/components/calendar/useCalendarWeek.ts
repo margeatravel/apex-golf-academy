@@ -488,23 +488,29 @@ export function useCalendarWeek(weekDates: Date[]) {
             // still has projection budget — otherwise the time appears empty
             // so the coach can re-book or attach a new package.
             if (r.package_id && allowedProjections && !allowedProjections.has(`${r.id}|${iso}`)) {
-              // Package exhausted — keep the time visible as an open spot
-              // so the coach or another student can claim it.
-              const dur = r.duration_minutes ?? 60;
+              // Package exhausted — the student KEEPS the weekly time until the
+              // coach ends the recurring schedule (renewal pending). The tile
+              // stays theirs with a red "0" badge; booking already treats the
+              // recurring time as taken (get-available-slots). To release the
+              // time, the coach deletes the recurring schedule ("keep time open").
               const blockingSlot = getSlotBlockedBy(t, map[iso] || []);
-              if (!blockingSlot && !findCoveringLesson(iso, t) && !isPastDate(iso)) {
+              if (!blockingSlot && !findCoveringLesson(iso, t)) {
                 map[iso].push({
-                  id: `open-rec-${r.id}-${iso}`,
-                  kind: 'open',
-                  open_gap_reason: 'package_exhausted',
+                  id: `rec-${r.id}-${iso}`,
+                  kind: 'fixed',
                   date: iso,
                   start_time: t,
-                  duration_minutes: dur,
+                  duration_minutes: r.duration_minutes ?? 60,
                   lesson_type: r.lesson_type,
-                  student_id: null,
-                  student_name: null,
-                  recurring_slot_id: null,
-                  raw: { recurring: r, exhausted: true },
+                  student_id: r.student_id,
+                  student_name: nameOf(r.student_id),
+                  recurring_slot_id: r.id,
+                  package_id: r.package_id ?? null,
+                  shared_with: sharedWith(r.package_id, r.student_id),
+                  has_active_subscription: hasPaidSub(r.student_id),
+                  subscription_tier: tierOf(r.student_id),
+                  package_remaining: 0,
+                  raw: { recurring: r, exhausted: true, pendingRenewal: true },
                 });
               }
               continue;
