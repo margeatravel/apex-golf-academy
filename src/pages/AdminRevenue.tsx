@@ -387,7 +387,9 @@ export default function AdminRevenue() {
         student_email: prof?.email || null,
         student_matched: !!studentId,
         product_name: productName,
-        purchase_type: 'lesson_package',
+        // A 1-class package ("Clase individual" from Add receivable) is sold
+        // as a single lesson, so it's reported as one, not as a package.
+        purchase_type: Number(pkg?.package_size) === 1 ? 'individual_lesson' : 'lesson_package',
         classification: 'golf',
         classification_confidence: 'high',
         is_golf_revenue: true,
