@@ -20,6 +20,9 @@ import {
 } from 'lucide-react';
 import { SlotItem, SLOT_STYLE, fmtTime12h, WEEKDAYS_FULL, isDerivedOpenGap } from './calendarTypes';
 import { getCancunToday } from '@/lib/cancunDate';
+import { supabase } from '@/integrations/supabase/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 interface BaseProps {
   open: boolean;
@@ -62,6 +65,23 @@ function fmtNiceDate(iso: string) {
  * fast-path.
  */
 export function SlotActionSheet(props: BaseProps) {
+  const queryClient = useQueryClient();
+  // Skipped week left open → close it so nobody can book that time this week.
+  // Only this week's skipped lesson changes; the student's fixed schedule stays.
+  const closeSkippedWeek = async (lessonId: string) => {
+    const { error } = await supabase
+      .from('lessons')
+      .update({ skip_keep_closed: true })
+      .eq('id', lessonId)
+      .eq('skipped', true);
+    if (error) {
+      toast.error('Could not close this time');
+      return;
+    }
+    toast.success('Time closed for this week — nobody can book it');
+    queryClient.invalidateQueries({ queryKey: ['master-calendar-week'] });
+    queryClient.invalidateQueries({ queryKey: ['available-slots'] });
+  };
   const {
     open,
     onOpenChange,
@@ -358,20 +378,35 @@ export function SlotActionSheet(props: BaseProps) {
                         <CalendarOff className="h-4 w-4" /> Restore this week{who ? ` (${who})` : ''}
                       </Button>
                     )}
-                    <Button
-                      onClick={wrap(() => onEditRecurring?.(asFixed))}
-                      variant="outline"
-                      className="justify-start gap-2"
-                    >
-                      <Pencil className="h-4 w-4" /> Edit fixed schedule{who ? ` of ${who}` : ''}
-                    </Button>
-                    <Button
-                      onClick={() => setConfirmRemoveRecurring(asFixed)}
-                      variant="outline"
-                      className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
-                    >
-                      <Trash2 className="h-4 w-4" /> Remove fixed schedule{who ? ` of ${who}` : ''} (all weeks)
-                    </Button>
+                    {slot.open_gap_reason === 'skipped_week' && (slot.raw as any)?.lesson?.id && (
+                      <Button
+                        onClick={wrap(() => closeSkippedWeek((slot.raw as any).lesson.id))}
+                        variant="outline"
+                        className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
+                      >
+                        <Ban className="h-4 w-4" /> Close this time (nobody can book this week)
+                      </Button>
+                    )}
+                    {/* A skipped week is not the student's lesson — editing or removing
+                        their whole fixed schedule doesn't belong on this tile. */}
+                    {slot.open_gap_reason !== 'skipped_week' && (
+                      <>
+                        <Button
+                          onClick={wrap(() => onEditRecurring?.(asFixed))}
+                          variant="outline"
+                          className="justify-start gap-2"
+                        >
+                          <Pencil className="h-4 w-4" /> Edit fixed schedule{who ? ` of ${who}` : ''}
+                        </Button>
+                        <Button
+                          onClick={() => setConfirmRemoveRecurring(asFixed)}
+                          variant="outline"
+                          className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
+                        >
+                          <Trash2 className="h-4 w-4" /> Remove fixed schedule{who ? ` of ${who}` : ''} (all weeks)
+                        </Button>
+                      </>
+                    )}
                   </>
                 );
               })()}
