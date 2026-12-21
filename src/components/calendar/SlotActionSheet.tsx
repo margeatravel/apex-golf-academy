@@ -356,7 +356,7 @@ export function SlotActionSheet(props: BaseProps) {
                 onClick={wrap(() => onConvertOpenToOneTime?.(slot))}
                 className="justify-start gap-2 bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
               >
-                <CalendarPlus className="h-4 w-4" /> Book a one-time lesson here
+                <CalendarPlus className="h-4 w-4" /> Book a one-time lesson
               </Button>
               {(slot.raw as any)?.recurring?.id && (() => {
                 const r = (slot.raw as any).recurring;
@@ -369,22 +369,13 @@ export function SlotActionSheet(props: BaseProps) {
                 };
                 return (
                   <>
-                    {slot.open_gap_reason === 'skipped_week' && (
-                      <Button
-                        onClick={wrap(() => onSkipWeek?.(asFixed))}
-                        variant="outline"
-                        className="justify-start gap-2"
-                      >
-                        <CalendarOff className="h-4 w-4" /> Restore this week{who ? ` (${who})` : ''}
-                      </Button>
-                    )}
                     {slot.open_gap_reason === 'skipped_week' && (slot.raw as any)?.lesson?.id && (
                       <Button
                         onClick={wrap(() => closeSkippedWeek((slot.raw as any).lesson.id))}
                         variant="outline"
                         className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
                       >
-                        <Ban className="h-4 w-4" /> Close this time (nobody can book this week)
+                        <Trash2 className="h-4 w-4" /> Delete open time (this week only)
                       </Button>
                     )}
                     {/* A skipped week is not the student's lesson — editing or removing
@@ -415,6 +406,19 @@ export function SlotActionSheet(props: BaseProps) {
           {slot.kind === 'open' && !isPast && !derivedGap && !confirmRemoveOpen && (
             <>
               <Button
+                onClick={wrap(() => onConvertOpenToOneTime?.(slot))}
+                className="justify-start gap-2 bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
+              >
+                <CalendarPlus className="h-4 w-4" /> Book a one-time lesson
+              </Button>
+              <Button
+                onClick={wrap(() => onAssignToStudent?.(slot))}
+                variant="outline"
+                className="justify-start gap-2"
+              >
+                <Users className="h-4 w-4" /> Book a recurring schedule
+              </Button>
+              <Button
                 onClick={wrap(() => onEditOpenSpot?.(slot))}
                 variant="outline"
                 className="justify-start gap-2"
@@ -422,24 +426,11 @@ export function SlotActionSheet(props: BaseProps) {
                 <Pencil className="h-4 w-4" /> Edit open spot
               </Button>
               <Button
-                onClick={wrap(() => onAssignToStudent?.(slot))}
-                className="justify-start gap-2 bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
-              >
-                <Users className="h-4 w-4" /> Assign to a student (fixed schedule)
-              </Button>
-              <Button
-                onClick={wrap(() => onConvertOpenToOneTime?.(slot))}
-                variant="outline"
-                className="justify-start gap-2"
-              >
-                <CalendarPlus className="h-4 w-4" /> Book a one-time lesson here
-              </Button>
-              <Button
                 onClick={() => setConfirmRemoveOpen(true)}
                 variant="outline"
                 className="justify-start gap-2 border-red-500/40 text-red-300 hover:bg-red-500/10"
               >
-                <Trash2 className="h-4 w-4" /> Remove open spot
+                <Trash2 className="h-4 w-4" /> Delete open time
               </Button>
             </>
           )}
