@@ -16,12 +16,27 @@ interface Attendee {
   confirmed: boolean;
 }
 
-/** Can this tile be confirmed by the coach? Fixed or one-time, still scheduled, today onward. */
+/**
+ * Sunday that closes next week (weeks run Monday–Sunday, like the weekly
+ * confirmation email). Students only confirm the week ahead, so later weeks
+ * can't be confirmed yet.
+ */
+export function lastConfirmableDate(today: string): string {
+  const [y, m, d] = today.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const daysToSunday = (7 - date.getUTCDay()) % 7;
+  date.setUTCDate(date.getUTCDate() + daysToSunday + 7);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Can this tile be confirmed by the coach? Fixed or one-time, still scheduled, today through next week. */
 function isConfirmable(slot: SlotItem): boolean {
+  const today = getCancunToday();
   return (
     (slot.kind === 'fixed' || slot.kind === 'one_time') &&
     (slot.status ?? 'scheduled') === 'scheduled' &&
-    slot.date >= getCancunToday()
+    slot.date >= today &&
+    slot.date <= lastConfirmableDate(today)
   );
 }
 
