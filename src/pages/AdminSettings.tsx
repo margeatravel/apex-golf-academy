@@ -1073,7 +1073,7 @@ function PerLessonPrices({ lessons, price, proPrice }: { lessons: number; price:
   );
 }
 
-export function LessonPricingSection({ data, userId }: { data: LessonPricingData; userId: string }) {
+export function LessonPricingSection({ data, userId, pdfAction }: { data: LessonPricingData; userId: string; pdfAction?: React.ReactNode }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<LessonPricingData>(data);
@@ -1249,6 +1249,7 @@ export function LessonPricingSection({ data, userId }: { data: LessonPricingData
         </div>
       ) : (
         <div className="space-y-3">
+          {pdfAction}
           {/* Individual Lesson Display */}
           <div className="py-3 px-4 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
             <div className="flex items-center justify-between mb-1">
@@ -2210,7 +2211,7 @@ export function AdminPlansBillingPage() {
 }
 
 /** Admin-only price sheet. The file is prepared ahead of the tap so iOS does not block the download. */
-function LessonPricingPdfButton({ pricing, refreshing }: { pricing: LessonPricingData; refreshing: boolean }) {
+export function LessonPricingPdfButton({ pricing, refreshing }: { pricing: LessonPricingData; refreshing: boolean }) {
   const [pdf, setPdf] = useState<Blob | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -2226,23 +2227,34 @@ function LessonPricingPdfButton({ pricing, refreshing }: { pricing: LessonPricin
   }, [pricing, attempt]);
   const preparing = refreshing || (!pdf && !failed);
   return (
-    <div className="flex justify-end">
-      <Button
-        size="sm"
-        disabled={preparing}
-        onClick={async () => {
-          if (!pdf) { setAttempt(n => n + 1); return; }
-          try {
-            await deliverClientPlansPdf(pdf, 'Margea-Golf-Academy-Precios-de-clases.pdf', 'Precios de clases Margea Golf Academy');
-          } catch {
-            toast.error('No se pudo descargar el PDF');
-          }
-        }}
-      >
-        {preparing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <LucideIcons.Download className="w-4 h-4 mr-2" />}
-        {preparing ? 'Preparando…' : failed ? 'Reintentar PDF' : 'PDF de precios'}
-      </Button>
-    </div>
+    <button
+      type="button"
+      disabled={preparing}
+      onClick={async () => {
+        if (!pdf) { setAttempt(n => n + 1); return; }
+        try {
+          await deliverClientPlansPdf(pdf, 'Margea-Golf-Academy-Precios-de-clases.pdf', 'Precios de clases Margea Golf Academy');
+        } catch {
+          toast.error('No se pudo descargar el PDF');
+        }
+      }}
+      className="w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-left transition-all hover:brightness-105 active:scale-[0.99] disabled:opacity-70"
+      style={{ background: 'linear-gradient(135deg, #F0C040 0%, #D9AA42 100%)', boxShadow: '0 8px 24px rgba(240,192,64,0.22)' }}
+    >
+      <span className="h-10 w-10 flex-shrink-0 rounded-xl flex items-center justify-center" style={{ background: '#224A38' }}>
+        {preparing
+          ? <Loader2 className="h-5 w-5 animate-spin" style={{ color: '#F0C040' }} />
+          : <LucideIcons.Download className="h-5 w-5" style={{ color: '#F0C040' }} />}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-bold" style={{ color: '#1B3A2C' }}>
+          {preparing ? 'Preparando PDF…' : failed ? 'Reintentar PDF' : 'Descargar PDF de precios'}
+        </span>
+        <span className="block text-[11px] font-medium" style={{ color: '#1B3A2C', opacity: 0.8 }}>
+          Para clientes · con tus precios guardados
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -2285,12 +2297,17 @@ export function AdminLessonPricingPage() {
         </div>
       ) : (
         <>
-          {/* Only from the coach's saved prices, never from the defaults. */}
-          {role === 'admin' && ownPricingRow && (
-            <LessonPricingPdfButton pricing={ownPricingRow as LessonPricingData} refreshing={pricingRefreshing} />
-          )}
           <LessonTypesSection data={(settings?.lesson_types as LessonTypeData[]) || DEFAULT_LESSON_TYPES} userId={user?.id ?? ''} />
-          {userId && <LessonPricingSection data={lessonPricing} userId={userId} />}
+          {userId && (
+            <LessonPricingSection
+              data={lessonPricing}
+              userId={userId}
+              // Only from the coach's saved prices, never from the defaults.
+              pdfAction={role === 'admin' && ownPricingRow
+                ? <LessonPricingPdfButton pricing={ownPricingRow as LessonPricingData} refreshing={pricingRefreshing} />
+                : undefined}
+            />
+          )}
         </>
       )}
     </SettingsPageShell>
