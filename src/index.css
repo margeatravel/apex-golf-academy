@@ -775,7 +775,7 @@
     left: 240px;
   }
   body.coach-desktop-nav .coach-header-brand {
-    visibility: hidden;
+    display: none;
   }
 }
 

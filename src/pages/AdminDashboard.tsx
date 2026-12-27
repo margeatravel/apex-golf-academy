@@ -23,6 +23,7 @@ import { MobileMenu } from '@/components/MobileMenu';
 import { CoachAvatarMenu } from '@/components/CoachAvatarMenu';
 import { NotificationBell } from '@/components/NotificationBell';
 import { GlobalSearch } from '@/components/GlobalSearch';
+import { HeaderStudentSearch } from '@/components/HeaderStudentSearch';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { AdminRecurringSchedulesView } from '@/components/AdminRecurringSchedulesView';
 import { AddToRecurringScheduleModal } from '@/components/AddToRecurringScheduleModal';
@@ -1069,6 +1070,7 @@ export default function AdminDashboard() {
           <Link to="/admin" aria-label={t('nav.dashboard')} className="coach-header-brand flex items-center gap-2 min-w-0">
             <ApexBrand size="md" taglineHiddenOnMobile />
           </Link>
+          <HeaderStudentSearch students={students} />
           <div data-tour="coach-nav" className="flex items-center gap-1.5 flex-shrink-0">
             <button
               type="button"
@@ -1089,10 +1091,10 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      {/* Desktop (lg+): full width, and the student search moves up right under the greeting. */}
+      {/* Desktop (lg+): full width. The student search lives in the header (HeaderStudentSearch). */}
       <main className="px-4 py-6 space-y-5 max-w-3xl mx-auto pb-mobile-safe lg:max-w-[1280px] lg:px-8 lg:flex lg:flex-col lg:gap-5 lg:space-y-0">
         {/* Greeting — kept out of the sticky header so it can never overlap the nav */}
-        <div className="lg:order-[-2]">
+        <div>
           <p style={{ color: '#7CC598', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
             {t('admin.coachPortal')}
           </p>
@@ -1301,7 +1303,7 @@ export default function AdminDashboard() {
         </div>
 
         {/* Manage Students */}
-        <div className="glass-card overflow-hidden lg:order-[-1] lg:flex-shrink-0">
+        <div className="glass-card overflow-hidden lg:flex-shrink-0">
           <div
             className="p-5 flex items-center justify-between cursor-pointer group"
             style={{ borderBottom: studentsExpanded ? '1px solid rgba(255,255,255,0.1)' : 'none' }}
@@ -1331,9 +1333,9 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          {/* Always-visible quick search */}
+          {/* Always-visible quick search (phone/tablet; desktop uses the header one) */}
           <div
-            className="px-4 py-3"
+            className="px-4 py-3 lg:hidden"
             style={{ borderBottom: studentsExpanded ? 'none' : '1px solid rgba(255,255,255,0.06)' }}
             onClick={(e) => e.stopPropagation()}
           >
