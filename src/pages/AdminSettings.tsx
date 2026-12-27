@@ -2214,14 +2214,21 @@ export function AdminPlansBillingPage() {
 export function LessonPricingPdfButton({ pricing, refreshing }: { pricing: LessonPricingData; refreshing: boolean }) {
   const [pdf, setPdf] = useState<Blob | null>(null);
   const [failed, setFailed] = useState(false);
+  const [issue, setIssue] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
     setPdf(null);
     setFailed(false);
+    setIssue(null);
     import('@/lib/lessonPricingPdf')
-      .then(({ createLessonPricingPdf }) => createLessonPricingPdf(pricing))
-      .then(blob => { if (current) setPdf(blob); })
+      .then(async ({ createLessonPricingPdf, lessonPricingPdfIssue }) => {
+        const problem = lessonPricingPdfIssue(pricing);
+        if (current) setIssue(problem);
+        if (problem) throw new Error(problem);
+        const blob = await createLessonPricingPdf(pricing);
+        if (current) setPdf(blob);
+      })
       .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
   }, [pricing, attempt]);
@@ -2231,6 +2238,7 @@ export function LessonPricingPdfButton({ pricing, refreshing }: { pricing: Lesso
       type="button"
       disabled={preparing}
       onClick={async () => {
+        if (issue) { toast.error(issue); return; }
         if (!pdf) { setAttempt(n => n + 1); return; }
         try {
           await deliverClientPlansPdf(pdf, 'Margea-Golf-Academy-Precios-de-clases.pdf', 'Precios de clases Margea Golf Academy');
@@ -2248,10 +2256,10 @@ export function LessonPricingPdfButton({ pricing, refreshing }: { pricing: Lesso
       </span>
       <span className="min-w-0">
         <span className="block text-sm font-bold" style={{ color: '#1B3A2C' }}>
-          {preparing ? 'Preparando PDF…' : failed ? 'Reintentar PDF' : 'Descargar PDF de precios'}
+          {preparing ? 'Preparando PDF…' : failed && !issue ? 'Reintentar PDF' : 'Descargar PDF de precios'}
         </span>
         <span className="block text-[11px] font-medium" style={{ color: '#1B3A2C', opacity: 0.8 }}>
-          Para clientes · con tus precios guardados
+          {issue ?? 'Para clientes · con tus precios guardados'}
         </span>
       </span>
     </button>

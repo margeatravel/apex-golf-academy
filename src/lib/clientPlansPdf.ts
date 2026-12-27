@@ -30,7 +30,7 @@ const toBase64 = (buffer: ArrayBuffer) => {
   }
   return btoa(binary);
 };
-export const loadPoppins = async () => {
+const loadPoppins = async () => {
   if (fontCache) return fontCache;
   const files = ['Poppins-Regular.ttf', 'Poppins-Bold.ttf'] as const;
   const [normal, bold] = await Promise.all(files.map(async name => {
