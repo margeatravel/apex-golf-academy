@@ -766,6 +766,17 @@
   body.student-desktop-nav main {
     max-width: 1280px !important;
   }
+  /* Coach desktop menu (CoachDesktopSidebar). !important: the dialog scroll
+     lock rewrites the body padding and the page would jump under the menu. */
+  body.coach-desktop-nav {
+    padding-left: 240px !important;
+  }
+  body.coach-desktop-nav .coach-fixed-bar {
+    left: 240px;
+  }
+  body.coach-desktop-nav .coach-header-brand {
+    visibility: hidden;
+  }
 }
 
 input[type="date"], input[type="datetime-local"], input[type="month"] { color-scheme: dark; }

@@ -17,6 +17,7 @@ import { CoachFAB } from "@/components/CoachFAB";
 import { VideoUploadFAB } from "@/components/VideoUploadFAB";
 import { StudentBottomNav } from "@/components/StudentBottomNav";
 import { CoachBottomNav } from "@/components/CoachBottomNav";
+import { CoachDesktopSidebar } from "@/components/CoachDesktopSidebar";
 import { GuidedTour } from "@/components/GuidedTour";
 import { StaffUtilityBar } from "@/components/StaffUtilityBar";
 import Auth from "./pages/Auth";
@@ -149,6 +150,7 @@ const App = () => (
           <VideoUploadFAB />
           <StudentBottomNav />
           <CoachBottomNav />
+          <CoachDesktopSidebar />
           <GuidedTour />
           <StaffUtilityBar />
           <Routes>

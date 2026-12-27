@@ -176,7 +176,7 @@ function LessonStatusDropdown({
 }
 
 function TodaySchedule() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { effectiveCoachId } = useAuth();
@@ -388,7 +388,7 @@ function TodaySchedule() {
           </div>
           <div>
             <h3 style={{ color: '#F5F0E8', fontSize: 16, fontWeight: 600 }}>{t('admin.todaysSchedule')}</h3>
-            <p style={{ color: '#E8D5B0', opacity: 0.5, fontSize: 12 }}>{new Intl.DateTimeFormat('en-US', { timeZone: 'America/Cancun', weekday: 'long', month: 'long', day: '2-digit' }).format(new Date())}</p>
+            <p style={{ color: '#E8D5B0', opacity: 0.5, fontSize: 12 }}>{new Intl.DateTimeFormat(language === 'es' ? 'es-MX' : 'en-US', { timeZone: 'America/Cancun', weekday: 'long', month: 'long', day: '2-digit' }).format(new Date())}</p>
           </div>
         </div>
         <ChevronRight className="h-5 w-5 opacity-30 group-hover:opacity-70 transition-opacity" style={{ color: '#F5F0E8' }} />
@@ -418,7 +418,7 @@ function TodaySchedule() {
           <p style={{ color: '#E8D5B0', opacity: 0.5, fontSize: 14 }}>{t('admin.noLessonsToday')}</p>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2 lg:grid lg:grid-cols-2 lg:gap-x-5 lg:gap-y-2 lg:space-y-0">
           {todayLessons.map((lesson: any, idx: number) => {
             const st = getStatusStyle(lesson.status);
             const blockReason = lesson.status === 'scheduled' ? lessonBlockReason(lesson) : null;
@@ -426,9 +426,9 @@ function TodaySchedule() {
             return (
               <div key={lesson.id} className="flex items-center gap-3">
                 <div className="flex flex-col items-center" style={{ width: 12 }}>
-                  {idx > 0 && <div style={{ width: 2, height: 8, background: 'rgba(255,255,255,0.15)' }} />}
+                  {idx > 0 && <div className="lg:hidden" style={{ width: 2, height: 8, background: 'rgba(255,255,255,0.15)' }} />}
                   <div style={{ width: 8, height: 8, borderRadius: '50%', background: isBlocked ? '#ef4444' : st.color, flexShrink: 0 }} />
-                  {idx < todayLessons.length - 1 && <div style={{ width: 2, flex: 1, minHeight: 8, background: 'rgba(255,255,255,0.15)' }} />}
+                  {idx < todayLessons.length - 1 && <div className="lg:hidden" style={{ width: 2, flex: 1, minHeight: 8, background: 'rgba(255,255,255,0.15)' }} />}
                 </div>
                 <div
                   className="flex items-center justify-between flex-1 py-2 px-3 rounded-xl"
@@ -852,7 +852,7 @@ export default function AdminDashboard() {
           scheduledThisMonth: 28,
           monthlyRevenue: DEMO_REVENUE_SUMMARY.mtd,
           totalStudents: demoStudents.length,
-          activeSubscribers: demoSubscriptions.length,
+          activeSubscribers: demoSubscriptions.filter((s) => s.is_active).length,
           recurringSlots: demoRecurringSlots.length,
           // Rediseño Home Coach (27 nov 2026): alumnos con paquete = alumnos
           // demo con clases restantes en su paquete; con horario recurrente =
@@ -1030,10 +1030,16 @@ export default function AdminDashboard() {
   const pctOfTotal = (n: number) => (totalStudentsCount > 0 ? Math.round((100 * n) / totalStudentsCount) : 0);
   const subscriberCells = [
     {
-      label: t('admin.statTotalStudents'), value: String(totalStudentsCount), sub: t('admin.allSubscribersSub'),
+      label: t('admin.statTotalStudents'), value: String(totalStudentsCount), sub: t('admin.allStudentsSub'),
       icon: Users, link: '/admin/students',
       iconBg: 'rgba(74,124,89,0.22)', iconColor: '#7FB88E', large: false,
     },
+    // Owner only: other coaches don't get the subscriber count from admin-stats.
+    ...(isAdmin ? [{
+      label: t('admin.statSubscribers'), value: String(stats?.activeSubscribers || 0), sub: t('admin.activePlanSub'),
+      icon: TrendingUp, link: '/admin/subscribers',
+      iconBg: 'rgba(232,213,176,0.18)', iconColor: '#E8D5B0', large: false,
+    }] : []),
     {
       label: t('admin.studentsWithPackage'), value: String(stats?.studentsWithPackage || 0),
       sub: `${pctOfTotal(stats?.studentsWithPackage || 0)}% ${t('admin.ofTotal')} · ${t('admin.withClassesAvailable')}`,
@@ -1060,7 +1066,7 @@ export default function AdminDashboard() {
       {/* Header */}
       <header className="sticky top-0 z-10" style={{ background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingTop: 'env(safe-area-inset-top, 0px)' }}>
         <div className="flex items-center justify-between gap-3 px-5 py-3">
-          <Link to="/admin" aria-label={t('nav.dashboard')} className="flex items-center gap-2 min-w-0">
+          <Link to="/admin" aria-label={t('nav.dashboard')} className="coach-header-brand flex items-center gap-2 min-w-0">
             <ApexBrand size="md" taglineHiddenOnMobile />
           </Link>
           <div data-tour="coach-nav" className="flex items-center gap-1.5 flex-shrink-0">
@@ -1083,10 +1089,11 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      <main className="px-4 py-6 space-y-5 max-w-3xl mx-auto pb-mobile-safe">
+      {/* Desktop (lg+): full width, and the student search moves up right under the greeting. */}
+      <main className="px-4 py-6 space-y-5 max-w-3xl mx-auto pb-mobile-safe lg:max-w-[1280px] lg:px-8 lg:flex lg:flex-col lg:gap-5 lg:space-y-0">
         {/* Greeting — kept out of the sticky header so it can never overlap the nav */}
-        <div>
-          <p style={{ color: '#4a7c59', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+        <div className="lg:order-[-2]">
+          <p style={{ color: '#7CC598', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
             {t('admin.coachPortal')}
           </p>
           <h1 className="font-heading" style={{ color: '#F5F0E8', fontSize: 22, fontWeight: 700, lineHeight: 1.15, marginTop: 2 }}>
@@ -1203,21 +1210,21 @@ export default function AdminDashboard() {
               <div className="h-9 w-9 rounded-xl flex items-center justify-center" style={{ background: '#4a7c59' }}>
                 <Users className="h-4 w-4" style={{ color: '#F5F0E8' }} />
               </div>
-              <h3 style={{ color: '#F5F0E8', fontSize: 16, fontWeight: 600 }}>{t('admin.statSubscribers')}</h3>
+              <h3 style={{ color: '#F5F0E8', fontSize: 16, fontWeight: 600 }}>{t('admin.academySummary')}</h3>
             </div>
             <Link to="/admin/students" className="flex items-center gap-0.5 text-xs font-medium" style={{ color: '#E8D5B0', opacity: 0.7 }}>
               {t('admin.viewStudents')}
               <ChevronRight className="h-4 w-4" />
             </Link>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className={`grid grid-cols-2 gap-3 ${isAdmin ? 'sm:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_1fr_1.3fr]' : 'sm:grid-cols-4'}`}>
             {subscriberCells.map((c) => {
               const CellIcon = c.icon;
               return (
                 <Link
                   key={c.label}
                   to={c.link}
-                  className="block rounded-xl p-3 hover:scale-[1.02] active:scale-[0.98] transition-transform"
+                  className={`block rounded-xl p-3 hover:scale-[1.02] active:scale-[0.98] transition-transform ${isAdmin && c.large ? 'col-span-2 xl:col-span-1' : ''}`}
                   style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -1252,7 +1259,7 @@ export default function AdminDashboard() {
         <DashboardCalendarHero />
 
         {/* Quick access grid */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className={`grid grid-cols-2 gap-3 ${canProZone ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
           <Link to="/admin/lessons" className="glass-card pro-zone-tile p-3 flex flex-col gap-2 min-h-[92px] hover:scale-[1.02] active:scale-[0.98] transition-transform">
             <div className="h-9 w-9 rounded-xl flex items-center justify-center" style={{ background: 'rgba(96,165,250,0.2)' }}>
               <CalendarCheck className="h-4 w-4" style={{ color: '#60a5fa' }} />
@@ -1294,7 +1301,7 @@ export default function AdminDashboard() {
         </div>
 
         {/* Manage Students */}
-        <div className="glass-card overflow-hidden">
+        <div className="glass-card overflow-hidden lg:order-[-1] lg:flex-shrink-0">
           <div
             className="p-5 flex items-center justify-between cursor-pointer group"
             style={{ borderBottom: studentsExpanded ? '1px solid rgba(255,255,255,0.1)' : 'none' }}
@@ -1361,7 +1368,7 @@ export default function AdminDashboard() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="p-4 space-y-2">
+              <div className="p-4 space-y-2 lg:grid lg:grid-cols-2 lg:gap-2 lg:space-y-0 lg:max-h-[420px] lg:overflow-y-auto">
                 {[...students]
                   .filter((s: any) => {
                     if (!studentSearch.trim()) return true;
@@ -1419,7 +1426,7 @@ export default function AdminDashboard() {
                     </Link>
                   ))}
                 {students.length === 0 && !studentSearch && (
-                  <div className="text-center py-10">
+                  <div className="text-center py-10 lg:col-span-2">
                     <Users className="h-12 w-12 mx-auto mb-3" style={{ color: '#E8D5B0', opacity: 0.3 }} />
                     <p style={{ color: '#E8D5B0', opacity: 0.5 }}>{t('admin.noStudentsYet')}</p>
                   </div>
@@ -1428,7 +1435,7 @@ export default function AdminDashboard() {
                   const q = studentSearch.toLowerCase();
                   const hasResults = students.some((s: any) => (s.full_name || '').toLowerCase().includes(q) || (s.email || '').toLowerCase().includes(q));
                   return !hasResults ? (
-                    <div className="text-center py-8">
+                    <div className="text-center py-8 lg:col-span-2">
                       <Search className="h-10 w-10 mx-auto mb-2" style={{ color: '#E8D5B0', opacity: 0.3 }} />
                       <p style={{ color: '#E8D5B0', opacity: 0.5, fontSize: 13 }}>{t('admin.noStudentsFound')}</p>
                     </div>

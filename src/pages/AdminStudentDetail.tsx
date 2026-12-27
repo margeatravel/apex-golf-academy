@@ -3352,7 +3352,7 @@ export default function AdminStudentDetail() {
 
             {lessonSelectMode && selectedLessonIds.size > 0 && (
               <div
-                className="fixed left-0 right-0 z-40 px-3 pb-3"
+                className="coach-fixed-bar fixed left-0 right-0 z-40 px-3 pb-3"
                 style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)' }}
               >
                 <div className="mx-auto max-w-2xl rounded-xl border border-[#F0C040]/40 bg-[#0d1f18]/95 backdrop-blur p-3 flex items-center gap-2 shadow-lg">

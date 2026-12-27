@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { CalendarDays, ChevronRight, Loader2, CalendarX } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { useIsDesktop } from '@/hooks/use-desktop';
 import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
 
@@ -34,16 +36,22 @@ export function DashboardCalendarHero() {
   const { user } = useAuth();
   const qc = useQueryClient();
 
-  // Today + next 3 days (4-day strip)
+  const { language } = useLanguage();
+  const es = language === 'es';
+  const isDesktop = useIsDesktop();
+  const weekdays = es ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] : WEEKDAYS_SHORT;
+
+  // Phone: today + next 3 days, up to 4 slots each. Desktop: 7 days, every slot.
+  const dayCount = isDesktop ? 7 : 4;
   const days = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    return Array.from({ length: 4 }, (_, i) => {
+    return Array.from({ length: dayCount }, (_, i) => {
       const d = new Date(today);
       d.setDate(today.getDate() + i);
       return d;
     });
-  }, []);
+  }, [dayCount]);
   const { data: byDate = {}, isLoading, isError, error, refetch } = useCalendarWeek(days);
 
   const [actionSlot, setActionSlot] = useState<SlotItem | null>(null);
@@ -250,13 +258,13 @@ export function DashboardCalendarHero() {
                 letterSpacing: '0.06em',
               }}
             >
-              Next 4 days
+              {es ? `Próximos ${dayCount} días` : `Next ${dayCount} days`}
             </p>
             <h3
               className="font-heading"
               style={{ color: '#F5F0E8', fontSize: 18, fontWeight: 700, lineHeight: 1.15 }}
             >
-              Calendar
+              {es ? 'Calendario' : 'Calendar'}
             </h3>
           </div>
         </div>
@@ -268,7 +276,7 @@ export function DashboardCalendarHero() {
           className="relative h-8 min-w-0 text-xs px-2 sm:px-3 border-white/15 bg-white/5 hover:bg-white/10 text-[#F5F0E8]"
         >
           <CalendarX className="h-3.5 w-3.5 mr-1" />
-          Skipped
+          {es ? 'Saltadas' : 'Skipped'}
           {skippedCount > 0 && (
             <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold">
               {skippedCount}
@@ -280,7 +288,7 @@ export function DashboardCalendarHero() {
           onClick={() => navigate('/admin/calendar')}
           className="h-8 min-w-0 whitespace-nowrap text-xs px-2 sm:px-3 bg-[#4a7c59] hover:bg-[#4a7c59]/85 text-[#F5F0E8]"
         >
-          Open Full Calendar
+          {es ? 'Abrir calendario' : 'Open Full Calendar'}
           <ChevronRight className="h-3.5 w-3.5 ml-1" />
         </Button>
         </div>
@@ -291,7 +299,7 @@ export function DashboardCalendarHero() {
         <CalendarLegend compact />
       </div>
 
-      {/* 4-day strip */}
+      {/* Day strip */}
       {isError ? (
         <div
           role="alert"
@@ -312,7 +320,7 @@ export function DashboardCalendarHero() {
           <Loader2 className="h-4 w-4 animate-spin mr-2" /> Loading…
         </div>
       ) : (
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-4 gap-2 lg:grid-cols-7">
           {days.map((d) => {
             const iso = toISODate(d);
             const slots = byDate[iso] || [];
@@ -333,7 +341,7 @@ export function DashboardCalendarHero() {
                     className="text-[10px] uppercase tracking-wider font-semibold"
                     style={{ color: isToday ? '#F0C040' : '#F5F0E8', opacity: isToday ? 1 : 0.6 }}
                   >
-                    {isToday ? 'Today' : WEEKDAYS_SHORT[d.getDay()]}
+                    {isToday ? (es ? 'Hoy' : 'Today') : weekdays[d.getDay()]}
                   </div>
                   <div
                     className="text-[12px] font-bold"
@@ -354,7 +362,7 @@ export function DashboardCalendarHero() {
                     </button>
                   ) : (
                     <>
-                      {slots.slice(0, 4).map((s) => (
+                      {(isDesktop ? slots : slots.slice(0, 4)).map((s) => (
                         <SlotTile
                           key={s.id}
                           slot={s}
@@ -365,7 +373,7 @@ export function DashboardCalendarHero() {
                           }}
                         />
                       ))}
-                      {slots.length > 4 && (
+                      {!isDesktop && slots.length > 4 && (
                         <button
                           type="button"
                           onClick={() => navigate('/admin/calendar')}
