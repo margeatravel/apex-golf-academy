@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { findSlotConflicts, findWeeklySlotConflicts } from '@/lib/lessonSlotConflicts';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { CalendarIcon, Loader2, Plus, X, History, CalendarPlus, Package } from 'lucide-react';
 import { HourPicker } from '@/components/HourPicker';
 import { cn } from '@/lib/utils';
+import { getCancunToday } from '@/lib/cancunDate';
 import { format } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -36,6 +37,12 @@ interface AddLessonModalProps {
   studentId?: string;
   onLessonAdded?: () => void;
   studentName?: string;
+  /**
+   * Opened from a coach calendar to book an upcoming lesson. Stricter than the
+   * "+" form: needs an hour, a package with lessons or a price, never a past
+   * date, and a lesson later today stays scheduled instead of completed.
+   */
+  calendar?: { date: string | null; header?: ReactNode };
 }
 
 const LESSON_TYPES = LESSON_TYPES_SHARED;
@@ -48,8 +55,9 @@ const pkgLabel = (pkg: any) =>
   `${pkg.package_name || `${pkg.package_size}-Lesson Package`} — ${pkg.classes_remaining} restantes`;
 
 
-export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, studentName }: AddLessonModalProps) {
-  const { t } = useLanguage();
+export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, studentName, calendar }: AddLessonModalProps) {
+  const { t, language } = useLanguage();
+  const es = language === 'es';
   const [mode, setMode] = useState<TimingMode>('past');
   const [pickedStudentId, setPickedStudentId] = useState<string>('');
   const effectiveStudentId = studentId || pickedStudentId;
@@ -63,6 +71,16 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
 
   const [activePackages, setActivePackages] = useState<any[]>([]);
   const [selectedPackageId, setSelectedPackageId] = useState<string>('none');
+  const [packagesFor, setPackagesFor] = useState<string | null>(null);
+
+  // Calendar: start on the tapped day.
+  const calendarDate = calendar?.date ?? null;
+  const isCalendar = !!calendar;
+  useEffect(() => {
+    if (!open || !isCalendar) return;
+    const date = calendarDate ? new Date(`${calendarDate}T12:00:00`) : undefined;
+    setRows([makeRow('Range', date)]);
+  }, [open, isCalendar, calendarDate]);
 
   // Payment fields — used only in Single Lesson mode.
   const [price, setPrice] = useState('');
@@ -76,6 +94,7 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
   // class_packages.classes_remaining column is NEVER read for display, since it
   // can lag behind lessons created with a package_id.
   useEffect(() => {
+    setPackagesFor(null);
     if (!effectiveStudentId || !open) { setActivePackages([]); setSelectedPackageId('none'); return; }
     let cancelled = false;
     (async () => {
@@ -92,7 +111,8 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
       // With exactly one eligible package there is nothing to "auto"-pick
       // between: preselect it and hide the sentinel (see the Select below).
       setSelectedPackageId(enriched.length === 1 ? enriched[0].id : 'none');
-    })();
+      setPackagesFor(effectiveStudentId);
+    })().catch((e) => console.error('[AddLessonModal] packages failed:', e));
     return () => { cancelled = true; };
   }, [effectiveStudentId, open]);
 
@@ -149,6 +169,8 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
 
   const isPackageMode = mode === 'past';
   const validCount = rows.filter(r => r.date).length;
+  const packagesReady = packagesFor === effectiveStudentId;
+  const noPackage = isCalendar && !!effectiveStudentId && packagesReady && activePackages.length === 0;
 
   // Unified save. Differences by mode:
   //  - Add to Package: writes package_id, revenue=0, no payment fields;
@@ -159,10 +181,27 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
     if (!effectiveStudentId) { toast.error('Pick a student'); return; }
     const validRows = rows.filter(r => r.date);
     if (validRows.length === 0) { toast.error('Add at least one date'); return; }
+    const nowTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Cancun', hour: '2-digit', minute: '2-digit' }).format(new Date());
+    if (isCalendar) {
+      if (validRows.some(r => !r.time)) { toast.error('Falta la hora de la clase'); return; }
+      if (validRows.some(r => format(r.date!, 'yyyy-MM-dd') === getCancunToday() && r.time.slice(0, 5) <= nowTime)) {
+        toast.error('Esa hora de hoy ya pasó'); return;
+      }
+      if (isPackageMode && !packagesReady) { toast.error('Espera a que carguen los paquetes del alumno'); return; }
+      if (isPackageMode && activePackages.length === 0) {
+        toast.error('Este alumno no tiene paquete con clases disponibles. Usa "Clase individual".'); return;
+      }
+      if (!isPackageMode && !isCourtesy && priceNum <= 0) {
+        toast.error('Pon el precio de la clase o elige Cortesía'); return;
+      }
+    }
     setSaving(true);
     try {
       const packageIdToWrite = isPackageMode
-        ? (selectedPackageId && selectedPackageId !== 'none' ? selectedPackageId : null)
+        ? (selectedPackageId && selectedPackageId !== 'none'
+            ? selectedPackageId
+            // "Auto" from the calendar links the package its label names (the oldest).
+            : isCalendar ? activePackages[0]?.id ?? null : null)
         : null;
 
       const todayStr = format(new Date(), 'yyyy-MM-dd');
@@ -195,7 +234,7 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
         duration_minutes: durationForLessonType(r.lessonType),
         coach_notes: notesWithPayment,
         status: (isPackageMode
-          ? (format(r.date!, 'yyyy-MM-dd') > todayStr ? 'scheduled' : 'completed')
+          ? (isCalendar || format(r.date!, 'yyyy-MM-dd') > todayStr ? 'scheduled' : 'completed')
           : 'scheduled') as any,
         revenue: perLessonRevenue,
         currency,
@@ -235,14 +274,16 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">Add Lesson</DialogTitle>
+          <DialogTitle className="text-[#F5F0E8] text-lg font-semibold">{isCalendar ? (es ? 'Agregar horario' : 'Add to calendar') : 'Add Lesson'}</DialogTitle>
         </DialogHeader>
+
+        {calendar?.header}
 
         <div className="space-y-4 mt-2 max-h-[70vh] overflow-y-auto pr-1">
           {/* Student picker — only when the caller didn't pre-select a student */}
           {showStudentPicker && (
             <div className="space-y-1.5">
-              <Label className="text-[#F5F0E8]/70 text-sm">Student</Label>
+              <Label className="text-[#F5F0E8]/70 text-sm">{isCalendar && es ? 'Alumno' : 'Student'}</Label>
               <SearchableStudentSelect
                 value={pickedStudentId}
                 onValueChange={setPickedStudentId}
@@ -255,8 +296,8 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
           {/* Timing mode toggle */}
           <div className="grid grid-cols-2 gap-2">
             {([
-              { key: 'past' as TimingMode, label: 'Add to Package', icon: History, desc: 'Log or pre-book' },
-              { key: 'single' as TimingMode, label: 'Single Lesson', icon: CalendarPlus, desc: 'Schedule upcoming' },
+              { key: 'past' as TimingMode, label: isCalendar && es ? 'De su paquete' : 'Add to Package', icon: History, desc: isCalendar ? (es ? 'Se descuenta de ahí' : 'Deducts a lesson') : 'Log or pre-book' },
+              { key: 'single' as TimingMode, label: isCalendar && es ? 'Clase individual' : 'Single Lesson', icon: CalendarPlus, desc: isCalendar && es ? 'Con precio' : 'Schedule upcoming' },
             ]).map(m => (
               <button
                 key={m.key}
@@ -274,9 +315,17 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
             ))}
           </div>
 
+          {isPackageMode && noPackage && (
+            <p className="rounded-lg border border-[#F0C040]/40 bg-[#F0C040]/10 px-3 py-2 text-xs text-[#F0C040]">
+              {es
+                ? 'Este alumno no tiene paquete con clases disponibles. Usa "Clase individual".'
+                : 'This student has no package with lessons left. Use "Single Lesson".'}
+            </p>
+          )}
+
           {/* Shared Lesson Type selector */}
           <div className="space-y-1.5">
-            <Label className="text-[#F5F0E8]/70 text-sm">Lesson Type (all rows)</Label>
+            <Label className="text-[#F5F0E8]/70 text-sm">{isCalendar && es ? 'Tipo de clase' : 'Lesson Type (all rows)'}</Label>
             <div className="grid grid-cols-2 gap-2">
               {LESSON_TYPES.map(t => (
                 <button key={t} onClick={() => {
@@ -298,7 +347,7 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
           {isPackageMode && activePackages.length > 0 && (
             <div className="space-y-1.5">
               <Label className="text-[#F5F0E8]/70 text-sm flex items-center gap-1.5">
-                <Package className="h-3.5 w-3.5" /> Deduct from Package
+                <Package className="h-3.5 w-3.5" /> {isCalendar && es ? 'Descontar del paquete' : 'Deduct from Package'}
               </Label>
               <Select value={selectedPackageId} onValueChange={setSelectedPackageId}>
                 <SelectTrigger className="bg-white/5 border-white/10 text-[#F5F0E8]">
@@ -329,8 +378,11 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
           <LessonDateRows
             rows={rows}
             onChange={setRows}
-            label="Lesson Dates"
+            label={isCalendar && es ? 'Fecha y hora' : 'Lesson Dates'}
+            addLabel={isCalendar && es ? 'Agregar otra fecha' : undefined}
+            countLabel={isCalendar && es ? (n) => `${n} seleccionada${n === 1 ? '' : 's'}` : undefined}
             defaultType={bulkType}
+            disabledDate={isCalendar ? (d) => format(d, 'yyyy-MM-dd') < getCancunToday() : undefined}
           >
             {isPackageMode && rows.some(r => r.lessonType === 'Playing Lesson') && (
               <div className="rounded-md border border-[#E8D5B0]/30 bg-[#E8D5B0]/10 px-2.5 py-1.5">
@@ -344,7 +396,7 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
 
           {/* Shared notes */}
           <div className="space-y-1.5">
-            <Label className="text-[#F5F0E8]/70 text-sm">Coach Notes (optional, applies to all)</Label>
+            <Label className="text-[#F5F0E8]/70 text-sm">{isCalendar && es ? 'Notas (opcional)' : 'Coach Notes (optional, applies to all)'}</Label>
             <Textarea value={bulkNotes} onChange={e => setBulkNotes(e.target.value)}
               placeholder={t('ui.addLesson.notesPh')}
               className="bg-white/5 border-white/10 text-[#F5F0E8] placeholder:text-[#F5F0E8]/30 min-h-[60px]" />
@@ -366,6 +418,8 @@ export function AddLessonModal({ open, onOpenChange, studentId, onLessonAdded, s
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
             {saving
               ? 'Saving…'
+              : isCalendar && es
+                ? (validCount > 1 ? `Agendar ${validCount} clases` : 'Agendar clase')
               : isPackageMode
                 ? `Add ${validCount} Lesson${validCount !== 1 ? 's' : ''}`
                 : `Schedule ${validCount} Lesson${validCount !== 1 ? 's' : ''}`}

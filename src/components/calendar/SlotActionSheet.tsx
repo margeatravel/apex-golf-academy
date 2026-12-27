@@ -48,6 +48,8 @@ interface BaseProps {
   onEditRecurring?: (slot: SlotItem) => void;
   onEditOpenSpot?: (slot: SlotItem) => void;
   onAddOpenSpot?: (date: string) => void;
+  /** Book a student directly on the tapped day. */
+  onAssignLesson?: (date: string) => void;
   onAddBlock?: (date: string) => void;
   onAssignToStudent?: (slot: SlotItem) => void;
   onConvertOpenToOneTime?: (slot: SlotItem) => void;
@@ -126,6 +128,7 @@ export function SlotActionSheet(props: BaseProps) {
     onEditRecurring,
     onEditOpenSpot,
     onAddOpenSpot,
+    onAssignLesson,
     onAddBlock,
     onAssignToStudent,
     onConvertOpenToOneTime,
@@ -189,8 +192,16 @@ export function SlotActionSheet(props: BaseProps) {
               onClick={wrap(() => onAddOpenSpot?.(emptyCell.date))}
               className="justify-start gap-2 bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
             >
-              <CalendarPlus className="h-4 w-4" /> Add open spot (one-off or weekly)
+              <CalendarPlus className="h-4 w-4" /> Horario libre
             </Button>
+            {onAssignLesson && (
+              <Button
+                onClick={wrap(() => onAssignLesson(emptyCell.date))}
+                className="justify-start gap-2 bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#0d1f18] font-semibold"
+              >
+                <UserPlus className="h-4 w-4" /> Asignar a alumno
+              </Button>
+            )}
             <Button
               onClick={wrap(() => navigate('/admin/students'))}
               variant="outline"

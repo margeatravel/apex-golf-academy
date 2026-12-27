@@ -19,7 +19,7 @@ import { WEEKDAYS_SHORT, toISODate, SlotItem } from './calendarTypes';
 
 import { SlotActionSheet } from './SlotActionSheet';
 import { SkipWeekModal } from '@/components/SkipWeekModal';
-import { AddOpenSpotModal } from '@/components/AddOpenSpotModal';
+import { CalendarAddModal, type CalendarAddKind } from '@/components/calendar/CalendarAddModal';
 import { EditOpenSpotModal } from '@/components/EditOpenSpotModal';
 import { EditRecurringSlotModal } from '@/components/EditRecurringSlotModal';
 import { EditLessonQuickModal } from '@/components/EditLessonQuickModal';
@@ -64,6 +64,8 @@ export function DashboardCalendarHero() {
   const [skipStudentProfile, setSkipStudentProfile] =
     useState<{ full_name?: string | null; email?: string | null } | null>(null);
   const [addOpenSpotDay, setAddOpenSpotDay] = useState<number | null>(null);
+  const [addKind, setAddKind] = useState<CalendarAddKind>('open');
+  const [addDate, setAddDate] = useState<string | null>(null);
   // "Edit this spot" on a skipped-week gap: new open spot for this date only,
   // then close the original skipped time once the new one is saved.
   const [editGap, setEditGap] = useState<{ lessonId: string; date: string; time: string } | null>(null);
@@ -126,7 +128,9 @@ export function DashboardCalendarHero() {
     });
   };
 
-  const handleAddOpenSpotFromCell = (date: string) => {
+  const handleAddOpenSpotFromCell = (date: string, kind: CalendarAddKind = 'open') => {
+    setAddKind(kind);
+    setAddDate(date);
     const [y, m, d] = date.split('-').map(Number);
     const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
     setAddOpenSpotDay(dow);
@@ -418,6 +422,7 @@ export function DashboardCalendarHero() {
         onEditRecurring={(slot) => setEditRecurring(slot.raw?.recurring ?? null)}
         onEditOpenSpot={(slot) => setEditOpenSpot(slot.raw?.open ?? null)}
         onAddOpenSpot={handleAddOpenSpotFromCell}
+        onAssignLesson={(date) => handleAddOpenSpotFromCell(date, 'assign')}
         onAddBlock={handleAddBlockFromCell}
         onAssignToStudent={handleAssignOpenToStudent}
         onConvertOpenToOneTime={handleConvertOpenToOneTime}
@@ -441,7 +446,10 @@ export function DashboardCalendarHero() {
         onChanged={refreshAll}
       />
 
-      <AddOpenSpotModal
+      <CalendarAddModal
+        initialKind={addKind}
+        assignDate={addDate}
+        allowAssign={!editGap}
         open={addOpenSpotDay !== null}
         onOpenChange={(v) => { if (!v) { setAddOpenSpotDay(null); setEditGap(null); } }}
         defaultDay={addOpenSpotDay ?? 1}

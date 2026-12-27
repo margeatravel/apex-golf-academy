@@ -25,7 +25,7 @@ import {
 import { useCalendarWeek } from '@/components/calendar/useCalendarWeek';
 
 import { SkipWeekModal } from '@/components/SkipWeekModal';
-import { AddOpenSpotModal } from '@/components/AddOpenSpotModal';
+import { CalendarAddModal, type CalendarAddKind } from '@/components/calendar/CalendarAddModal';
 import { EditOpenSpotModal } from '@/components/EditOpenSpotModal';
 import { EditRecurringSlotModal } from '@/components/EditRecurringSlotModal';
 import { EditLessonQuickModal } from '@/components/EditLessonQuickModal';
@@ -47,7 +47,7 @@ import { BookOneTimeLessonModal } from '@/components/BookOneTimeLessonModal';
 export default function AdminCalendar() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const qc = useQueryClient();
 
   // View mode toggle (Week / Month)
@@ -70,6 +70,7 @@ export default function AdminCalendar() {
   const [skipStudentProfile, setSkipStudentProfile] =
     useState<{ full_name?: string | null; email?: string | null } | null>(null);
   const [addOpenSpotDay, setAddOpenSpotDay] = useState<number | null>(null);
+  const [addKind, setAddKind] = useState<CalendarAddKind>('open');
   const [addOpenSpotDate, setAddOpenSpotDate] = useState<string | null>(null);
   const [editOpenSpot, setEditOpenSpot] = useState<any | null>(null);
   const [assignOpenSpot, setAssignOpenSpot] = useState<any | null>(null);
@@ -164,7 +165,8 @@ export default function AdminCalendar() {
     }
   };
 
-  const handleAddOpenSpotFromCell = (date: string) => {
+  const handleAddOpenSpotFromCell = (date: string, kind: CalendarAddKind = 'open') => {
+    setAddKind(kind);
     const [y, m, d] = date.split('-').map(Number);
     const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
     // Opened from a specific calendar cell → default to the one-time modality.
@@ -425,11 +427,11 @@ export default function AdminCalendar() {
               size="sm"
               onClick={() => {
                 // Default to today's weekday
-                { setAddOpenSpotDate(null); setAddOpenSpotDay(new Date().getDay()); };
+                { setAddKind('open'); setAddOpenSpotDate(null); setAddOpenSpotDay(new Date().getDay()); };
               }}
               className="h-9 bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
             >
-              <Plus className="h-3.5 w-3.5 mr-1" /> Add open spot
+              <Plus className="h-3.5 w-3.5 mr-1" /> {language === 'es' ? 'Agregar horario' : 'Add to calendar'}
             </Button>
             <Button
               size="sm"
@@ -535,6 +537,7 @@ export default function AdminCalendar() {
         onEditRecurring={handleEditRecurringFromAction}
         onEditOpenSpot={handleEditOpenFromAction}
         onAddOpenSpot={handleAddOpenSpotFromCell}
+        onAssignLesson={(date) => handleAddOpenSpotFromCell(date, 'assign')}
         onAddBlock={handleAddBlockFromCell}
         onAssignToStudent={handleAssignOpenToStudent}
         onConvertOpenToOneTime={handleConvertOpenToOneTime}
@@ -559,7 +562,8 @@ export default function AdminCalendar() {
       />
 
       {/* Add Open Spot */}
-      <AddOpenSpotModal
+      <CalendarAddModal
+        initialKind={addKind}
         open={addOpenSpotDay !== null}
         onOpenChange={(v) => { if (!v) { setAddOpenSpotDay(null); setAddOpenSpotDate(null); } }}
         defaultDay={addOpenSpotDay ?? 1}

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { findSlotConflicts, findWeeklySlotConflicts } from '@/lib/lessonSlotConflicts';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,8 @@ interface Props {
   /** When false (Live Calendar), the weekly/recurring modality is hidden and the modal is one-time only. */
   allowWeekly?: boolean;
   onSpotAdded?: () => void;
+  /** Rendered above the form (the calendar's open spot / assign switch). */
+  header?: ReactNode;
 }
 
 type SpotMode = 'one_time' | 'weekly';
@@ -61,7 +63,7 @@ function fromISO(iso: string) {
  *  • one_time — one open spot per date+hour row (`specific_date`).
  *  • weekly   — the original recurring behaviour (one row per selected weekday).
  */
-export function AddOpenSpotModal({ open, onOpenChange, defaultDay = 1, defaultDate = null, defaultTime = null, allowWeekly = true, onSpotAdded }: Props) {
+export function AddOpenSpotModal({ open, onOpenChange, defaultDay = 1, defaultDate = null, defaultTime = null, allowWeekly = true, onSpotAdded, header }: Props) {
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -218,6 +220,8 @@ export function AddOpenSpotModal({ open, onOpenChange, defaultDay = 1, defaultDa
               : 'Publish a weekly time spot with no student assigned. Scratch and Pro members will see it in their Priority Spot and can claim it — once claimed, it\u2019s theirs and disappears for everyone else.'}
           </DialogDescription>
         </DialogHeader>
+
+        {header}
 
         <div className="space-y-4 py-2">
           {/* Modality segmented control — hidden when the Live Calendar forces one-time */}

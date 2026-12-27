@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { ChevronLeft, ChevronRight, Plus, Loader2, RefreshCw, Ban } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
 
 import { CalendarLegend } from '@/components/calendar/CalendarLegend';
@@ -23,7 +24,7 @@ import { useCalendarWeek } from '@/components/calendar/useCalendarWeek';
 import { BookOneTimeLessonModal } from '@/components/BookOneTimeLessonModal';
 
 import { SkipWeekModal } from '@/components/SkipWeekModal';
-import { AddOpenSpotModal } from '@/components/AddOpenSpotModal';
+import { CalendarAddModal, type CalendarAddKind } from '@/components/calendar/CalendarAddModal';
 import { EditOpenSpotModal } from '@/components/EditOpenSpotModal';
 import { EditRecurringSlotModal } from '@/components/EditRecurringSlotModal';
 import { EditLessonQuickModal } from '@/components/EditLessonQuickModal';
@@ -36,6 +37,7 @@ import { EditLessonQuickModal } from '@/components/EditLessonQuickModal';
 export function AdminCalendarBody() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { language } = useLanguage();
   const qc = useQueryClient();
 
   const [view, setView] = useState<'week' | 'month'>('week');
@@ -57,6 +59,7 @@ export function AdminCalendarBody() {
   const [skipStudentProfile, setSkipStudentProfile] =
     useState<{ full_name?: string | null; email?: string | null } | null>(null);
   const [addOpenSpotDay, setAddOpenSpotDay] = useState<number | null>(null);
+  const [addKind, setAddKind] = useState<CalendarAddKind>('open');
   const [addOpenSpotDate, setAddOpenSpotDate] = useState<string | null>(null);
   // "Edit this spot" on a skipped-week gap: new open spot for this date only,
   // then close the original skipped time once the new one is saved.
@@ -169,7 +172,8 @@ export function AdminCalendarBody() {
     }
   };
 
-  const handleAddOpenSpotFromCell = (date: string) => {
+  const handleAddOpenSpotFromCell = (date: string, kind: CalendarAddKind = 'open') => {
+    setAddKind(kind);
     const [y, m, d] = date.split('-').map(Number);
     const dow = new Date(y, m - 1, d, 12, 0, 0).getDay();
     // Opened from a specific calendar cell → default to the one-time modality.
@@ -390,10 +394,10 @@ export function AdminCalendarBody() {
             <div className="flex items-center gap-1.5">
               <Button
                 size="sm"
-                onClick={() => { setAddOpenSpotDate(null); setAddOpenSpotDay(new Date().getDay()); }}
+                onClick={() => { setAddKind('open'); setAddOpenSpotDate(null); setAddOpenSpotDay(new Date().getDay()); }}
                 className="h-9 bg-[#4a7c59] hover:bg-[#4a7c59]/80 text-[#F5F0E8]"
               >
-                <Plus className="h-3.5 w-3.5 mr-1" /> Add open spot
+                <Plus className="h-3.5 w-3.5 mr-1" /> {language === 'es' ? 'Agregar horario' : 'Add to calendar'}
               </Button>
               <Button
                 size="sm"
@@ -500,6 +504,7 @@ export function AdminCalendarBody() {
         onEditRecurring={handleEditRecurringFromAction}
         onEditOpenSpot={handleEditOpenFromAction}
         onAddOpenSpot={handleAddOpenSpotFromCell}
+        onAssignLesson={(date) => handleAddOpenSpotFromCell(date, 'assign')}
         onAddBlock={handleAddBlockFromCell}
         onAssignToStudent={handleAssignOpenToStudent}
         onConvertOpenToOneTime={handleConvertOpenToOneTime}
@@ -518,7 +523,9 @@ export function AdminCalendarBody() {
         onChanged={refreshAll}
       />
 
-      <AddOpenSpotModal
+      <CalendarAddModal
+        initialKind={addKind}
+        allowAssign={!editGap}
         open={addOpenSpotDay !== null}
         onOpenChange={(v) => { if (!v) { setAddOpenSpotDay(null); setAddOpenSpotDate(null); setEditGap(null); } }}
         defaultDay={addOpenSpotDay ?? 1}
