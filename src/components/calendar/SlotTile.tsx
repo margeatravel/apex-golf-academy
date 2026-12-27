@@ -35,10 +35,12 @@ export function SlotTile({ slot, compact = false, onClick }: Props) {
   // Weekly attendance confirmation: only on lesson-backed tiles that are
   // still scheduled (a cancelled lesson already shows the decline by being
   // cancelled; completed ones no longer need it). Compact mini-calendar
-  // tiles stay clean — the chip lives on the full Live Calendar.
+  // tiles only get a small ✓ once someone confirmed.
   const confirmation = slot.confirmation;
-  const showConfirmation =
-    !!confirmation && !!slot.lesson_id && slot.status === 'scheduled' && !compact;
+  const canShowConfirmation =
+    !!confirmation && !!slot.lesson_id && slot.status === 'scheduled';
+  const showConfirmation = canShowConfirmation && !compact;
+  const showCompactCheck = canShowConfirmation && compact && confirmation!.confirmed > 0;
   const confirmationTone = !confirmation
     ? null
     : confirmation.confirmed >= confirmation.total
@@ -109,7 +111,18 @@ export function SlotTile({ slot, compact = false, onClick }: Props) {
         className="flex items-center justify-between gap-1"
         style={{ fontSize: compact ? 10 : 11, lineHeight: 1.1, opacity: 0.85, paddingRight: hasRemaining ? (compact ? 14 : 16) : undefined }}
       >
-        <span className="font-medium">{fmtTime12h(slot.start_time)}</span>
+        <span className="font-medium whitespace-nowrap">
+          {fmtTime12h(slot.start_time)}
+          {showCompactCheck && confirmationTone && (
+            <span
+              className="ml-1 font-bold"
+              style={{ color: confirmationTone.text }}
+              title={confirmationLabel.replace('✓ ', '') + (confirmation!.confirmed < confirmation!.total ? ' confirmados' : '')}
+            >
+              ✓{confirmation!.confirmed < confirmation!.total ? `${confirmation!.confirmed}/${confirmation!.total}` : ''}
+            </span>
+          )}
+        </span>
         <span className="flex items-center gap-1">
           {tierLabel && tierStyle && (slot.kind === 'fixed' || slot.kind === 'one_time') && (
             <span

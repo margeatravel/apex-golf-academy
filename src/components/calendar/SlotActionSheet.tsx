@@ -18,6 +18,7 @@ import {
   Users,
   ExternalLink,
 } from 'lucide-react';
+import { ConfirmLessonButtons } from './ConfirmLessonButtons';
 import { SlotItem, SLOT_STYLE, fmtTime12h, WEEKDAYS_FULL, isDerivedOpenGap } from './calendarTypes';
 import { getCancunToday } from '@/lib/cancunDate';
 import { supabase } from '@/integrations/supabase/client';
@@ -286,6 +287,8 @@ export function SlotActionSheet(props: BaseProps) {
             );
           })()}
           {!confirmRemoveRecurring && (<>
+          {/* Coach already heard from the student: mark the lesson confirmed */}
+          <ConfirmLessonButtons key={slot.id} slot={slot} onDone={close} />
           {/* FIXED (recurring) — assigned to a student */}
           {slot.kind === 'fixed' && (
             <>

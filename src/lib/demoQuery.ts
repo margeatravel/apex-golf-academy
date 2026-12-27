@@ -474,6 +474,7 @@ export function demoRpc(name: string, params?: any): any {
     family_access_status: () => [{ linked_count: demoGetAll('family_links').length, has_paid_relative: true }],
     process_lesson_completion: () => ({ success: true }),
     hide_student_report: () => ({ success: true }),
+    coach_set_lesson_confirmation: () => null,
     get_pro_zone_catalog_summary: () => {
       const byCat = new Map<string, number>();
       for (const m of demoGetAll('pro_zone_media')) byCat.set(m.category, (byCat.get(m.category) ?? 0) + 1);
