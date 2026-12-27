@@ -1056,6 +1056,23 @@ export const DEFAULT_PRICING: LessonPricingData = {
   ],
 };
 
+/** Cost per lesson of a package, for the regular price and the Pro plan price. */
+function PerLessonPrices({ lessons, price, proPrice }: { lessons: number; price: number; proPrice: number }) {
+  const perLesson = (total: number) => (lessons > 0 && total > 0 ? `${fmtMXNStr(Math.round(total / lessons))} MXN` : '—');
+  return (
+    <div className="grid grid-cols-2 gap-2 pt-1">
+      <div className="rounded-lg px-3 py-2" style={{ background: 'rgba(255,255,255,0.05)' }}>
+        <p className="text-[10px]" style={{ color: '#E8D5B0', opacity: 0.7 }}>Per lesson · Standard</p>
+        <p className="text-sm font-bold" style={{ color: '#F5F0E8' }}>{perLesson(price)}</p>
+      </div>
+      <div className="rounded-lg px-3 py-2" style={{ background: 'rgba(217,170,66,0.1)' }}>
+        <p className="text-[10px]" style={{ color: '#D9AA42' }}>Per lesson · Pro Plan</p>
+        <p className="text-sm font-bold" style={{ color: '#D9AA42' }}>{perLesson(proPrice)}</p>
+      </div>
+    </div>
+  );
+}
+
 export function LessonPricingSection({ data, userId }: { data: LessonPricingData; userId: string }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1179,6 +1196,7 @@ export function LessonPricingSection({ data, userId }: { data: LessonPricingData
                       <Input value={pkg.price_id} onChange={e => updatePackage(idx, 'price_id', e.target.value)} className="bg-white/5 border-white/10 text-ivory h-7 text-xs font-mono" placeholder="price_..." />
                     </div>
                   </div>
+                  <PerLessonPrices lessons={pkg.lessons} price={pkg.price} proPrice={pkg.pro_price} />
                 </div>
               ))}
               <Button variant="ghost" onClick={addPackage} className="w-full h-9 border border-dashed border-white/10 text-ivory/40 hover:text-ivory hover:bg-white/5 gap-2 text-xs">
@@ -1261,10 +1279,7 @@ export function LessonPricingSection({ data, userId }: { data: LessonPricingData
           {data.packages.map((pkg, idx) => (
             <div key={idx} className="py-3 px-4 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
               <div className="flex items-center justify-between mb-1">
-                <div>
-                  <p style={{ color: '#F5F0E8', fontSize: 14, fontWeight: 600 }}>{pkg.lessons} Lessons</p>
-                  <p style={{ color: '#E8D5B0', opacity: 0.5, fontSize: 11 }}>{pkg.lessons > 0 ? `${fmtMXNStr(Math.round(pkg.price / pkg.lessons))} per lesson` : ''}</p>
-                </div>
+                <p style={{ color: '#F5F0E8', fontSize: 14, fontWeight: 600 }}>{pkg.lessons} Lessons</p>
                 <p style={{ color: '#E8D5B0', fontSize: 16, fontWeight: 700 }}>{fmtMXNStr(pkg.price)} MXN</p>
               </div>
               <div className="flex items-center justify-between">
@@ -1273,9 +1288,10 @@ export function LessonPricingSection({ data, userId }: { data: LessonPricingData
                   <span className="text-[11px] font-medium" style={{ color: '#D9AA42' }}>With Pro Plan</span>
                 </div>
                 <p className="text-[11px] font-medium" style={{ color: '#D9AA42' }}>
-                  {fmtMXNStr(pkg.pro_price)} MXN {pkg.lessons > 0 ? `(${fmtMXNStr(Math.round(pkg.pro_price / pkg.lessons))} ea.)` : ''}
+                  {fmtMXNStr(pkg.pro_price)} MXN
                 </p>
               </div>
+              <PerLessonPrices lessons={pkg.lessons} price={pkg.price} proPrice={pkg.pro_price} />
               <div className="flex items-center justify-between mt-2 pt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
                 {pkg.price_id ? (
                   <p style={{ color: '#E8D5B0', opacity: 0.3, fontSize: 10 }} className="font-mono truncate flex-1 mr-2">{pkg.price_id}</p>
@@ -2193,6 +2209,43 @@ export function AdminPlansBillingPage() {
   );
 }
 
+/** Admin-only price sheet. The file is prepared ahead of the tap so iOS does not block the download. */
+function LessonPricingPdfButton({ pricing, refreshing }: { pricing: LessonPricingData; refreshing: boolean }) {
+  const [pdf, setPdf] = useState<Blob | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setPdf(null);
+    setFailed(false);
+    import('@/lib/lessonPricingPdf')
+      .then(({ createLessonPricingPdf }) => createLessonPricingPdf(pricing))
+      .then(blob => { if (current) setPdf(blob); })
+      .catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [pricing, attempt]);
+  const preparing = refreshing || (!pdf && !failed);
+  return (
+    <div className="flex justify-end">
+      <Button
+        size="sm"
+        disabled={preparing}
+        onClick={async () => {
+          if (!pdf) { setAttempt(n => n + 1); return; }
+          try {
+            await deliverClientPlansPdf(pdf, 'Margea-Golf-Academy-Precios-de-clases.pdf', 'Precios de clases Margea Golf Academy');
+          } catch {
+            toast.error('No se pudo descargar el PDF');
+          }
+        }}
+      >
+        {preparing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <LucideIcons.Download className="w-4 h-4 mr-2" />}
+        {preparing ? 'Preparando…' : failed ? 'Reintentar PDF' : 'PDF de precios'}
+      </Button>
+    </div>
+  );
+}
+
 export function AdminLessonPricingPage() {
   const { user, role } = useAuth();
   const { data: staffPricingCoach } = useQuery({
@@ -2206,7 +2259,7 @@ export function AdminLessonPricingPage() {
   });
   const userId = role === 'staff' ? (staffPricingCoach ?? '') : (user?.id ?? '');
   const { data: settings, isLoading } = useSettings();
-  const { data: ownPricingRow } = useQuery({
+  const { data: ownPricingRow, isFetching: pricingRefreshing } = useQuery({
     queryKey: ['coach-own-pricing', userId],
     queryFn: async () => {
       if (!userId) return null;
@@ -2232,6 +2285,10 @@ export function AdminLessonPricingPage() {
         </div>
       ) : (
         <>
+          {/* Only from the coach's saved prices, never from the defaults. */}
+          {role === 'admin' && ownPricingRow && (
+            <LessonPricingPdfButton pricing={ownPricingRow as LessonPricingData} refreshing={pricingRefreshing} />
+          )}
           <LessonTypesSection data={(settings?.lesson_types as LessonTypeData[]) || DEFAULT_LESSON_TYPES} userId={user?.id ?? ''} />
           {userId && <LessonPricingSection data={lessonPricing} userId={userId} />}
         </>

@@ -30,7 +30,7 @@ const toBase64 = (buffer: ArrayBuffer) => {
   }
   return btoa(binary);
 };
-const loadPoppins = async () => {
+export const loadPoppins = async () => {
   if (fontCache) return fontCache;
   const files = ['Poppins-Regular.ttf', 'Poppins-Bold.ttf'] as const;
   const [normal, bold] = await Promise.all(files.map(async name => {
@@ -211,11 +211,14 @@ export async function createClientPlansPdf(): Promise<Blob> {
   return doc.output('blob');
 }
 
-export async function deliverClientPlansPdf(blob: Blob) {
-  const filename = 'Margea-Golf-Academy-Planes-para-clientes.pdf';
+export async function deliverClientPlansPdf(
+  blob: Blob,
+  filename = 'Margea-Golf-Academy-Planes-para-clientes.pdf',
+  title = 'Planes Margea Golf Academy',
+) {
   const file = new File([blob], filename, { type: 'application/pdf' });
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Planes Margea Golf Academy' }); return; }
+    try { await navigator.share({ files: [file], title }); return; }
     catch (error) { if ((error as DOMException).name === 'AbortError') return; }
   }
   const url = URL.createObjectURL(blob);
