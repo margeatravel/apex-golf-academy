@@ -165,16 +165,31 @@ export function AddOpenSpotModal({ open, onOpenChange, defaultDay = 1, defaultDa
         queryClient.invalidateQueries({ queryKey: ['master-calendar-week'] });
         queryClient.invalidateQueries({ queryKey: ['master-calendar-month'] });
       } else {
-        const insertRows = insertBase.map((r) => ({ ...r, student_id: null, created_by: user!.id, coach_id: user!.id, is_available: true }));
-        const { data: inserted, error } = await supabase
-          .from('fixed_schedule_slots')
-          .insert(insertRows as any)
-          .select('specific_date, start_time');
+        // A time removed earlier for one date comes back as it was, instead of
+        // stacking a second spot on a week that is still closed.
+        const toCreate: typeof insertBase = [];
+        for (const r of insertBase) {
+          if (r.specific_date) {
+            const { data: reopened, error: reopenError } = await supabase.rpc('reopen_open_time' as any, {
+              _coach_id: user!.id, _date: r.specific_date, _time: r.start_time,
+            } as any);
+            if (reopenError) throw reopenError;
+            if (reopened) continue;
+          }
+          toCreate.push(r);
+        }
+        const insertRows = toCreate.map((r) => ({ ...r, student_id: null, created_by: user!.id, coach_id: user!.id, is_available: true }));
+        const { data: inserted, error } = insertRows.length === 0
+          ? { data: [], error: null }
+          : await supabase
+              .from('fixed_schedule_slots')
+              .insert(insertRows as any)
+              .select('specific_date, start_time');
         if (error) throw error;
         if (oneTime) {
           const key = (d: string, t: string) => `${d} ${String(t).slice(0, 5)}`;
           const createdSet = new Set((inserted ?? []).map((r: any) => key(r.specific_date, r.start_time)));
-          const missing = insertBase.filter((r: any) => !createdSet.has(key(r.specific_date, r.start_time)));
+          const missing = toCreate.filter((r: any) => !createdSet.has(key(r.specific_date, r.start_time)));
           if (missing.length > 0) {
             toast({
               title: 'Algunos horarios no se crearon',

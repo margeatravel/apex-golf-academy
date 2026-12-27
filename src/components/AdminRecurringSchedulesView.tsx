@@ -1,4 +1,5 @@
 import { RecurringSchedulePdfButton } from '@/components/pdf/ScheduleExportButtons';
+import { nextReturnDate } from '@/lib/nextReturnDate';
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -254,7 +255,7 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
   });
 
   // ── Upcoming skipped weeks per recurring slot ─────────────────────
-  // Powers the gold "No viene: 15, 22 dic" chip on the weekly card.
+  // Powers the gold "Regresa 5 ene" chip on the weekly card.
   // Only future skipped lessons (lesson_date >= today in Cancún).
   const slotIds = useMemo(
     () => (slots as any[]).map((s) => s.id).filter(Boolean) as string[],
@@ -1148,6 +1149,7 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                     // Only renders when there is something to show, so weekly
                                     // slots with no absences and no change keep the card exactly as before.
                                     const upcomingSkipped: string[] = (skippedBySlot as Record<string, string[]>)[s.id] ?? [];
+                                    const returnDate = upcomingSkipped.length > 0 ? nextReturnDate(s, upcomingSkipped) : null;
                                     const cadence = Number(s.interval_weeks ?? 1);
                                     const pendingMove = getPendingMove(s);
                                     const hasUpcomingMove = !!pendingMove && pendingMove.effectiveDate > todayStr;
@@ -1175,10 +1177,10 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                             }}
                                             className="inline-flex items-center gap-1 rounded-md px-2 py-[3px] font-semibold cursor-pointer"
                                             style={{ background: 'rgba(240,192,64,0.15)', color: '#F0C040', border: '1px solid rgba(240,192,64,0.4)', fontSize: 11 }}
-                                            title="Ver semanas skipped y restaurar"
+                                            title={`${skippedLabel(upcomingSkipped)} · toca para ver o restaurar`}
                                           >
                                             <CalendarOff className="h-3 w-3" />
-                                            {skippedLabel(upcomingSkipped)}
+                                            {returnDate ? `Regresa ${fmtSkippedDate(returnDate)}` : skippedLabel(upcomingSkipped)}
                                           </span>
                                         )}
                                         {hasUpcomingMove && pendingMove && (

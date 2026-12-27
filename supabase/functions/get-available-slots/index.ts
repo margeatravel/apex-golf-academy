@@ -164,6 +164,17 @@ serve(async (req) => {
       (r.coach_id ?? DEFAULT_COACH_ID) === targetCoachId,
     );
 
+    // Weekly open spots the coach removed on one single date.
+    const closedTimes = new Set(
+      (await fetchAll(() => supabase
+        .from("closed_open_times")
+        .select("closed_date, start_time, coach_id")
+        .eq("coach_id", targetCoachId)
+        .gte("closed_date", startDate)
+        .lte("closed_date", endDate)))
+        .map((c: any) => `${c.closed_date}|${String(c.start_time).slice(0, 5)}`),
+    );
+
     // ── Recurring weekly slots (the coach calendar's "fixed" tiles). These
     // occupy their weekday/time even when no concrete lesson row exists yet,
     // which is exactly what the Master Calendar projects via useCalendarWeek.
@@ -315,7 +326,8 @@ serve(async (req) => {
 
         // (a) Genuinely unclaimed open spots are offered.
         const isUnclaimedOpenSpot =
-          (r as any).student_id == null && (r as any).is_available === true;
+          (r as any).student_id == null && (r as any).is_available === true &&
+          !((r as any).specific_date == null && closedTimes.has(`${cursor}|${startTime}`));
         // (b) A claimed spot whose owner skipped this week (and left it open)
         // is offered for this date only.
         const isFreedBySkip =

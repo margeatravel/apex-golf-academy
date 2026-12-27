@@ -252,9 +252,21 @@ serve(async (req) => {
       return true;
     });
 
+    // Weekly open spots the coach removed on this single date don't count.
+    const { data: closedRows, error: closedErr } = await admin
+      .from("closed_open_times")
+      .select("start_time")
+      .eq("coach_id", targetCoachId)
+      .eq("closed_date", lessonDate);
+    if (closedErr) throw closedErr;
+    const closedThisDate = (closedRows || []).some(
+      (c: any) => String(c.start_time).slice(0, 5) === requestedTime,
+    );
+
     // Prefer an unclaimed open spot if one exists for this weekday/time.
     const openSpot = matchingSlots.find(
-      (r: any) => r.student_id == null && r.is_available === true,
+      (r: any) => r.student_id == null && r.is_available === true &&
+        !(closedThisDate && r.specific_date == null),
     );
 
     let allowed = !!openSpot;

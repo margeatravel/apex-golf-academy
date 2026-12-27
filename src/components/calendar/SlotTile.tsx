@@ -5,6 +5,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 interface Props {
   slot: SlotItem;
   compact?: boolean;
+  /** Set while multi-selecting; undefined = normal tile. */
+  selected?: boolean;
   onClick?: (slot: SlotItem) => void;
 }
 
@@ -13,7 +15,7 @@ interface Props {
  * full /admin/calendar grid. Color & label are driven exclusively by
  * SLOT_STYLE so the legend always matches what's on screen.
  */
-export function SlotTile({ slot, compact = false, onClick }: Props) {
+export function SlotTile({ slot, compact = false, selected, onClick }: Props) {
   const style = SLOT_STYLE[slot.kind];
   const muted = slot.kind === 'skipped' || slot.status === 'cancelled';
   const sharedNames = slot.shared_with ?? [];
@@ -62,6 +64,7 @@ export function SlotTile({ slot, compact = false, onClick }: Props) {
     <button
       type="button"
       onClick={() => onClick?.(slot)}
+      aria-pressed={selected}
       className="w-full text-left rounded-md transition-colors hover:brightness-110 active:scale-[0.98]"
       style={{
         position: 'relative',
@@ -112,7 +115,7 @@ export function SlotTile({ slot, compact = false, onClick }: Props) {
         style={{ fontSize: compact ? 10 : 11, lineHeight: 1.1, opacity: 0.85, paddingRight: hasRemaining ? (compact ? 14 : 16) : undefined }}
       >
         <span className="font-medium whitespace-nowrap">
-          {fmtTime12h(slot.start_time)}
+          {selected ? '✓ ' : ''}{fmtTime12h(slot.start_time)}
           {showCompactCheck && confirmationTone && (
             <span
               className="ml-1 font-bold"

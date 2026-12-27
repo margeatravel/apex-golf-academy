@@ -475,6 +475,7 @@ export function demoRpc(name: string, params?: any): any {
     process_lesson_completion: () => ({ success: true }),
     hide_student_report: () => ({ success: true }),
     coach_set_lesson_confirmation: () => null,
+    reopen_open_time: () => false,
     get_pro_zone_catalog_summary: () => {
       const byCat = new Map<string, number>();
       for (const m of demoGetAll('pro_zone_media')) byCat.set(m.category, (byCat.get(m.category) ?? 0) + 1);

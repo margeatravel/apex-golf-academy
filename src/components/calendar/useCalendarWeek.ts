@@ -10,6 +10,7 @@ import { isDemoModeActive } from '@/contexts/DemoModeContext';
 import { buildDemoCalendarWeek } from '@/data/demoData';
 import { useAuth } from '@/contexts/AuthContext';
 import { getCancunToday } from '@/lib/cancunDate';
+import { fetchClosedOpenTimes } from './closedOpenTimes';
 
 /**
  * Supabase errors must surface (react-query error state) instead of being
@@ -105,6 +106,7 @@ export function useCalendarWeek(weekDates: Date[]) {
       if (coachId) openQuery.eq('coach_id', coachId);
       const { data: openSpots = [], error: openError } = await openQuery;
       throwIfError(openError, 'open spots');
+      const closedTimes = await fetchClosedOpenTimes(startDate, endDate, coachId);
 
       // ── concrete lessons in range (any student)
       const lessonsQuery = supabase
@@ -563,6 +565,7 @@ export function useCalendarWeek(weekDates: Date[]) {
       for (const { iso, r } of offWeek) {
         if (!map[iso] || isPastDate(iso)) continue;
         const t = String(r.start_time).slice(0, 5);
+        if (closedTimes.has(`${iso}|${t}`)) continue;
         if (getSlotBlockedBy(t, map[iso] || [])) continue;
         if (findCoveringLesson(iso, t)) continue;
         map[iso].push({
@@ -624,6 +627,7 @@ export function useCalendarWeek(weekDates: Date[]) {
             if (String(specific).slice(0, 10) !== iso) continue;
           } else if ((o as any).day_of_week !== wd) continue;
           const t = String((o as any).start_time).slice(0, 5);
+          if (!specific && closedTimes.has(`${iso}|${t}`)) continue;
           // Don't render an "open" tile if its start time falls inside any existing booking/block range.
           // Rule: booking start <= open slot time < booking start + booking duration.
           const openDuration = getSlotDurationMinutes(o as any);

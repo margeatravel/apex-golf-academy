@@ -13,7 +13,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
 
 import { CalendarLegend } from '@/components/calendar/CalendarLegend';
-import { SlotTile } from '@/components/calendar/SlotTile';
+import { useOpenTimeSelection } from '@/components/calendar/useOpenTimeSelection';
 import { SlotActionSheet } from '@/components/calendar/SlotActionSheet';
 import { MonthCalendarView } from '@/components/calendar/MonthCalendarView';
 import {
@@ -60,6 +60,7 @@ export default function AdminCalendar() {
   });
   const week = useMemo(() => mondayWeek(anchor), [anchor]);
   const { data: byDate = {}, isLoading, refetch, isFetching, isError, error } = useCalendarWeek(week);
+  const selection = useOpenTimeSelection(byDate, toISODate(week[0]));
 
   // ── action sheet + modals
   const [actionSlot, setActionSlot] = useState<SlotItem | null>(null);
@@ -403,7 +404,7 @@ export default function AdminCalendar() {
             <span className="ml-2 text-sm text-[#F5F0E8]/85 font-medium">{weekLabel}</span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="sm"
               variant="outline"
@@ -423,6 +424,7 @@ export default function AdminCalendar() {
               {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <FileDown className="h-3.5 w-3.5 mr-1" />}
               PDF próxima semana
             </Button>
+            {selection.toggleButton}
             <Button
               size="sm"
               onClick={() => {
@@ -444,6 +446,7 @@ export default function AdminCalendar() {
           </div>
         </div>
 
+        {selection.bar}
         {/* Week grid */}
         {isError ? (
           <div role="alert" className="rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-6 text-center space-y-3">
@@ -497,6 +500,7 @@ export default function AdminCalendar() {
                     </button>
                   </div>
 
+                  {selection.dayButton(iso)}
                   <div className="space-y-1.5 flex-1">
                     {slots.length === 0 ? (
                       <button
@@ -507,9 +511,7 @@ export default function AdminCalendar() {
                         + Tap to add
                       </button>
                     ) : (
-                      slots.map((s) => (
-                        <SlotTile key={s.id} slot={s} onClick={handleOpenSlot} />
-                      ))
+                      slots.map((s) => selection.renderSlot(s, handleOpenSlot))
                     )}
                   </div>
                 </div>

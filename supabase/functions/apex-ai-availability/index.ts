@@ -71,7 +71,7 @@ Deno.serve(async (req) => {
     if (action === "list") {
       const { data: slots, error: slotsErr } = await adminClient
         .from("fixed_schedule_slots")
-        .select("id, day_of_week, start_time, duration_minutes, lesson_type, is_available, student_id")
+        .select("id, day_of_week, start_time, duration_minutes, lesson_type, is_available, student_id, coach_id, specific_date")
         .eq("is_available", true)
         .is("student_id", null)
         .order("day_of_week", { ascending: true })
@@ -81,6 +81,14 @@ Deno.serve(async (req) => {
         console.error("slots fetch failed", slotsErr);
         return jsonResp({ error: "Could not load availability." }, 500);
       }
+
+      // Weekly open spots a coach removed on one single date.
+      const { data: closedRows, error: closedErr } = await adminClient
+        .from("closed_open_times")
+        .select("coach_id, closed_date, start_time");
+      if (closedErr) return jsonResp({ error: "Could not load availability." }, 500);
+      const closed = new Set((closedRows ?? []).map((c: any) =>
+        `${c.coach_id}|${c.closed_date}|${String(c.start_time).slice(0, 5)}`));
 
       // Expand each slot into the next concrete date(s) within 14 days.
       const expanded: Array<{
@@ -95,6 +103,7 @@ Deno.serve(async (req) => {
       for (const s of slots ?? []) {
         const dates = nextDateForWeekday(s.day_of_week as number, 14);
         for (const d of dates) {
+          if (!s.specific_date && closed.has(`${s.coach_id}|${fmtDate(d)}|${String(s.start_time).slice(0, 5)}`)) continue;
           expanded.push({
             slot_id: s.id as string,
             date: fmtDate(d),
@@ -122,13 +131,26 @@ Deno.serve(async (req) => {
       // Re-load the slot to make sure it's still available.
       const { data: slot, error: slotErr } = await adminClient
         .from("fixed_schedule_slots")
-        .select("id, day_of_week, start_time, duration_minutes, lesson_type, is_available, student_id")
+        .select("id, day_of_week, start_time, duration_minutes, lesson_type, is_available, student_id, coach_id, specific_date")
         .eq("id", slotId)
         .maybeSingle();
 
       if (slotErr || !slot) return jsonResp({ error: "Slot not found." }, 404);
       if (!slot.is_available || slot.student_id) {
         return jsonResp({ error: "This slot is no longer available." }, 409);
+      }
+
+      // Removed by the coach on this single date.
+      if (!slot.specific_date) {
+        const { data: closed, error: closedErr } = await adminClient
+          .from("closed_open_times")
+          .select("id")
+          .eq("coach_id", slot.coach_id)
+          .eq("closed_date", lessonDate)
+          .eq("start_time", slot.start_time)
+          .maybeSingle();
+        if (closedErr) return jsonResp({ error: "Could not check availability." }, 500);
+        if (closed) return jsonResp({ error: "This slot is no longer available." }, 409);
       }
 
       // Avoid duplicate lesson for same student/date/time

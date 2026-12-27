@@ -9,6 +9,7 @@ import { isDemoModeActive } from '@/contexts/DemoModeContext';
 import { buildDemoCalendarWeek } from '@/data/demoData';
 import { useAuth } from '@/contexts/AuthContext';
 import { getCancunToday } from '@/lib/cancunDate';
+import { fetchClosedOpenTimes } from './closedOpenTimes';
 
 /**
  * Aggregates the same five slot kinds as `useCalendarWeek` but spans an
@@ -78,6 +79,7 @@ export function useCalendarMonth(monthDates: Date[]) {
       ] as const) {
         if (err) throw new Error(`Calendar failed to load (${what}): ${err.message}`);
       }
+      const closedTimes = await fetchClosedOpenTimes(startDate, endDate, coachId);
       const todayIso = getCancunToday();
       const isPastDate = (iso: string) => iso < todayIso;
 
@@ -221,6 +223,7 @@ export function useCalendarMonth(monthDates: Date[]) {
         const t = String(r.start_time).slice(0, 5);
         if (getSlotBlockedBy(t, map[iso] || [])) continue;
         if (findCoveringLesson(iso, t)) continue;
+        if (closedTimes.has(`${iso}|${t}`)) continue;
         map[iso].push({
           id: `open-cad-${r.id}-${iso}`,
           kind: 'open',
@@ -267,6 +270,7 @@ export function useCalendarMonth(monthDates: Date[]) {
             if (String(specific).slice(0, 10) !== iso) continue;
           } else if ((o as any).day_of_week !== wd) continue;
           const t = String((o as any).start_time).slice(0, 5);
+          if (!specific && closedTimes.has(`${iso}|${t}`)) continue;
           const openDuration = getSlotDurationMinutes(o as any);
           const blockingSlot = getSlotBlockedBy(t, map[iso] || []);
           if (blockingSlot) {

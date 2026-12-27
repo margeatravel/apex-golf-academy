@@ -11,7 +11,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'sonner';
 
 import { CalendarLegend } from '@/components/calendar/CalendarLegend';
-import { SlotTile } from '@/components/calendar/SlotTile';
+import { useOpenTimeSelection } from '@/components/calendar/useOpenTimeSelection';
 import { SlotActionSheet } from '@/components/calendar/SlotActionSheet';
 import { MonthCalendarView } from '@/components/calendar/MonthCalendarView';
 import {
@@ -48,6 +48,7 @@ export function AdminCalendarBody() {
   });
   const week = useMemo(() => mondayWeek(anchor), [anchor]);
   const { data: byDate = {}, isLoading, refetch, isFetching, isError, error } = useCalendarWeek(week);
+  const selection = useOpenTimeSelection(byDate, toISODate(week[0]));
 
   const [actionSlot, setActionSlot] = useState<SlotItem | null>(null);
   const [actionEmpty, setActionEmpty] = useState<{ date: string } | null>(null);
@@ -391,7 +392,8 @@ export function AdminCalendarBody() {
               <span className="ml-2 text-sm text-[#F5F0E8]/85 font-medium">{weekLabel}</span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+            {selection.toggleButton}
               <Button
                 size="sm"
                 onClick={() => { setAddKind('open'); setAddOpenSpotDate(null); setAddOpenSpotDay(new Date().getDay()); }}
@@ -410,6 +412,7 @@ export function AdminCalendarBody() {
             </div>
           </div>
 
+        {selection.bar}
           {/* Week grid */}
           {isError ? (
             <div
@@ -468,7 +471,8 @@ export function AdminCalendarBody() {
                       </button>
                     </div>
 
-                    <div className="space-y-1.5 flex-1">
+                    {selection.dayButton(iso)}
+                  <div className="space-y-1.5 flex-1">
                       {slots.length === 0 ? (
                         <button
                           type="button"
@@ -478,9 +482,7 @@ export function AdminCalendarBody() {
                           + Tap to add
                         </button>
                       ) : (
-                        slots.map((s) => (
-                          <SlotTile key={s.id} slot={s} onClick={handleOpenSlot} />
-                        ))
+                        slots.map((s) => selection.renderSlot(s, handleOpenSlot))
                       )}
                     </div>
                   </div>
