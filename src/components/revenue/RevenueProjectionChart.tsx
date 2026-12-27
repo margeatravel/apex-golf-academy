@@ -1,3 +1,4 @@
+import { safeAfterPackageStates } from '@/lib/afterPackage';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
@@ -45,7 +46,7 @@ type HorizonValue = (typeof HORIZONS)[number]['value'];
 
 
 type Pkg = ProjectionPackage & { user_id: string; created_at: string };
-type Slot = RenewalSlot & { student_id: string };
+type Slot = RenewalSlot & { student_id: string; after_package?: string | null };
 
 export function RevenueProjectionChart() {
   const { effectiveCoachId } = useAuth();
@@ -105,6 +106,7 @@ export function RevenueProjectionChart() {
       const lessons: ProjectionLesson[] = [];
       const allPackages: Pkg[] = [];
       const slots: Slot[] = [];
+      const after = await safeAfterPackageStates({ coachId: effectiveCoachId });
       for (let i = 0; i < ids.length; i += 200) {
         const chunk = ids.slice(i, i + 200);
         const [l, p, s] = await Promise.all([
@@ -116,12 +118,15 @@ export function RevenueProjectionChart() {
             .select('id, price, package_size, user_id, created_at')
             .in('user_id', chunk),
           supabase.from('recurring_lesson_slots')
-            .select('student_id, weekday, interval_weeks, interval_anchor, paused_until, starts_on')
+            .select('id, student_id, weekday, interval_weeks, interval_anchor, paused_until, starts_on')
             .in('student_id', chunk).eq('is_active', true),
         ]);
         lessons.push(...((l.data as any[]) || []));
         allPackages.push(...((p.data as any[]) || []));
-        slots.push(...((s.data as any[]) || []));
+        slots.push(...((s.data as any[]) || []).map((r) => {
+          const a = after.get(r.id);
+          return { ...r, release_from: a?.free_from ?? null, release_until: a?.free_until ?? null, after_package: a?.choice ?? null };
+        }));
       }
       // Packages referenced by lessons but owned by someone else (shared packages).
       const known = new Set(allPackages.map((p) => p.id));
@@ -147,16 +152,18 @@ export function RevenueProjectionChart() {
         return {
           id,
           name: data.names.get(id) || '—',
-          renewed: hasRenewedBefore(pkgs),
+          // The coach's own answer wins over the purchase history.
+          ended: slots.every((s) => s.after_package === 'ends'),
+          renewed: hasRenewedBefore(pkgs) || slots.some((s) => s.after_package === 'renews'),
           price: pricePerClass(pkgs[0]),
           dates: projectRenewalDates(slots, last, until),
         };
       })
       .filter(Boolean)
-      .sort((a: any, b: any) => a.name.localeCompare(b.name)) as Array<{ id: string; name: string; renewed: boolean; price: number; dates: string[] }>;
+      .sort((a: any, b: any) => a.name.localeCompare(b.name)) as Array<{ id: string; name: string; ended: boolean; renewed: boolean; price: number; dates: string[] }>;
   }, [data, today, until]);
 
-  const isRenewing = (s: { id: string; renewed: boolean }) => overrides[s.id] ?? s.renewed;
+  const isRenewing = (s: { id: string; renewed: boolean; ended: boolean }) => !s.ended && (overrides[s.id] ?? s.renewed);
 
   const buildChart = (pr: Record<string, number>, rp: Record<string, number> = {}) => {
     if (!data?.allPackages) return [] as Array<{ date: string; withRenewals: number }>;
@@ -391,7 +398,7 @@ export function RevenueProjectionChart() {
               <div className="grid gap-1 sm:grid-cols-2">
                 {students.map((s) => (
                   <div key={s.id} className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted/40">
-                    <Checkbox checked={isRenewing(s)} onCheckedChange={(v) => saveOverrides({ ...overrides, [s.id]: !!v })} />
+                    <Checkbox disabled={s.ended} title={s.ended ? (es ? "Marcado como No renueva en su horario" : "Marked as not renewing") : undefined} checked={isRenewing(s)} onCheckedChange={(v) => saveOverrides({ ...overrides, [s.id]: !!v })} />
                     <span className="flex-1 text-sm truncate">{s.name}</span>
                     <Select value={renewPrices[s.id] ? String(renewPrices[s.id]) : 'same'} onValueChange={(v) => { const next = { ...renewPrices }; if (v === 'same') delete next[s.id]; else next[s.id] = Number(v); saveRenewPrices(next); }}>
                       <SelectTrigger className="h-7 w-[110px] text-xs shrink-0"><SelectValue /></SelectTrigger>

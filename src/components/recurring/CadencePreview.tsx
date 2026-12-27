@@ -1,3 +1,4 @@
+import { isTimeReleased, safeAfterPackageStates, type AfterPackageState } from '@/lib/afterPackage';
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { getCancunToday } from '@/lib/cancunDate';
@@ -33,6 +34,7 @@ interface OtherSlot {
   startsOn: string | null;
   pausedUntil: string | null;
   endsOn: string | null;
+  after?: AfterPackageState;
 }
 
 const WEEKS_SHOWN = 8;
@@ -60,6 +62,7 @@ function otherOn(o: OtherSlot, iso: string): boolean {
   if (o.startsOn && iso < o.startsOn) return false;
   if (o.pausedUntil && iso < o.pausedUntil) return false;
   if (o.endsOn && iso >= o.endsOn) return false;
+  if (isTimeReleased(o.after, iso)) return false;
   return isCadenceWeek(iso, o.anchor, o.intervalWeeks);
 }
 
@@ -101,6 +104,7 @@ export function CadencePreview({
         names = Object.fromEntries((profs ?? []).map((p: any) => [p.id, p.full_name || p.email || 'Alumno']));
       }
       const today = getCancunToday();
+      const after = await safeAfterPackageStates({ coachId });
       const rows: OtherSlot[] = overlapping
         .map((r: any) => ({
           id: r.id,
@@ -110,6 +114,7 @@ export function CadencePreview({
           startsOn: r.starts_on ? String(r.starts_on).slice(0, 10) : null,
           pausedUntil: r.paused_until ? String(r.paused_until).slice(0, 10) : null,
           endsOn: r.ends_on ? String(r.ends_on).slice(0, 10) : null,
+          after: after.get(r.id),
         }))
         // Indefinitely paused / already ended schedules can't collide.
         .filter((o) => !(o.pausedUntil && o.pausedUntil >= '2099-01-01') && !(o.endsOn && o.endsOn <= today));

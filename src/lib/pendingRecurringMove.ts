@@ -7,6 +7,7 @@
  * generator swaps to the pending schedule from the effective date onwards and
  * promotes it to the base schedule once that date arrives.
  */
+import { safeAfterPackageStates, releaseFrom } from '@/lib/afterPackage';
 import { supabase } from '@/integrations/supabase/client';
 import { getCancunToday } from '@/lib/cancunDate';
 import { cadencesOverlap } from '@/lib/recurringCadence';
@@ -135,10 +136,12 @@ export async function findRecurringMoveConflicts(opts: {
   const effective = opts.effectiveDate || getCancunToday();
   const conflicts: string[] = [];
   const ids = new Set<string>();
+  const afterPackage = await safeAfterPackageStates({ coachId: opts.coachId });
 
   // A slot that already ended (ends_on <= effective) occupies nothing.
   const rows = ((data as any[]) || []).filter((r) => {
     if (r.id === opts.slotId) return false;
+    if (releaseFrom(afterPackage.get(r.id), effective).kind === 'free') return false;
     const endsOn = r.ends_on ? String(r.ends_on).substring(0, 10) : null;
     return !endsOn || endsOn > effective;
   });
@@ -275,9 +278,12 @@ export async function findRecurringMoveConflictSlots(opts: {
   const effective = opts.effectiveDate || getCancunToday();
   const exclude = new Set([opts.slotId, ...(opts.excludeSlotIds ?? [])]);
   const out: RecurringConflictSlot[] = [];
+  const afterPackage = await safeAfterPackageStates({ coachId: opts.coachId });
 
   for (const row of (data as any[]) || []) {
     if (exclude.has(row.id)) continue;
+    // Not renewing and already past their last class: the time is free.
+    if (releaseFrom(afterPackage.get(row.id), effective).kind === 'free') continue;
     const pending = getPendingMove(row);
     const usePending = pending && pending.effectiveDate <= effective;
     const weekday = usePending ? pending!.weekday : row.weekday;
@@ -379,12 +385,18 @@ export async function findRecurringSpotConflicts(opts: {
   const future: FutureSpotConflict[] = [];
   const seenFuture = new Set<string>();
   const seenHard = new Set<string>();
+  const afterPackage = await safeAfterPackageStates({ coachId: opts.coachId });
   const hardSlotsRaw: { studentId: string | null; weekday: number; time: string; n: number | null; a: string | null }[] = [];
 
   for (const row of (data as any[]) || []) {
     const endsOn = row.ends_on ? String(row.ends_on).substring(0, 10) : null;
     if (endsOn && endsOn <= effective) continue;
-    const pausedUntil = row.paused_until ? String(row.paused_until).substring(0, 10) : null;
+    const release = releaseFrom(afterPackage.get(row.id), effective);
+    if (release.kind === 'free') continue;
+    // A pause after the package works like a pause that already started.
+    const pausedUntil = release.kind === 'until'
+      ? release.date
+      : row.paused_until ? String(row.paused_until).substring(0, 10) : null;
     const isPaused = !!pausedUntil && pausedUntil > effective;
     const pending = getPendingMove(row);
     // Legs that can collide with a spot starting at `effective`.

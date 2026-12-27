@@ -1,3 +1,4 @@
+import { safeAfterPackageStates, isTimeReleased } from '@/lib/afterPackage';
 import { supabase } from '@/integrations/supabase/client';
 import { timeToMinutes, getSlotDurationMinutes } from '@/components/calendar/calendarTypes';
 import { weekdayOfDate, formatTime12 } from '@/lib/affectedStudentsOnDate';
@@ -77,7 +78,7 @@ export async function findSlotConflicts(opts: {
       .neq('status', 'cancelled') as any),
     byCoach(supabase
       .from('recurring_lesson_slots')
-      .select('id, student_id, start_time, duration_minutes, lesson_type, is_active, weekday, coach_id, starts_on, paused_until, interval_weeks, interval_anchor, pending_effective_date, pending_weekday, pending_start_time, pending_duration_minutes, pending_lesson_type, pending_interval_weeks, pending_interval_anchor')
+      .select('id, student_id, start_time, duration_minutes, lesson_type, is_active, weekday, coach_id, starts_on, paused_until, ends_on, interval_weeks, interval_anchor, pending_effective_date, pending_weekday, pending_start_time, pending_duration_minutes, pending_lesson_type, pending_interval_weeks, pending_interval_anchor')
       .eq('is_active', true) as any),
     byCoach(supabase
       .from('fixed_schedule_slots')
@@ -125,6 +126,7 @@ export async function findSlotConflicts(opts: {
     dateStr,
     coachId,
   );
+  const afterPackage = await safeAfterPackageStates({ coachId });
   const recurring = resolved
     .filter(
       (r) =>
@@ -135,6 +137,8 @@ export async function findSlotConflicts(opts: {
         !(r.starts_on && String(r.starts_on).substring(0, 10) > dateStr) &&
         // Paused slot is free before paused_until (same rule as Live Calendar).
         !(r.paused_until && dateStr < String(r.paused_until).substring(0, 10)) &&
+        !(r.ends_on && dateStr >= String(r.ends_on).substring(0, 10)) &&
+        !isTimeReleased(afterPackage.get(r.id), dateStr) &&
         isCadenceWeek(dateStr, r.interval_anchor, r.interval_weeks),
     );
   const fixed = ((fixedRes.data as any[]) || []).filter((f) => f.student_id);

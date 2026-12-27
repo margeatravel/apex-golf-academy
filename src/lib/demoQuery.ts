@@ -476,6 +476,8 @@ export function demoRpc(name: string, params?: any): any {
     hide_student_report: () => ({ success: true }),
     coach_set_lesson_confirmation: () => null,
     reopen_open_time: () => false,
+    recurring_after_package_state: () => [],
+    set_recurring_after_package: () => 1,
     get_pro_zone_catalog_summary: () => {
       const byCat = new Map<string, number>();
       for (const m of demoGetAll('pro_zone_media')) byCat.set(m.category, (byCat.get(m.category) ?? 0) + 1);

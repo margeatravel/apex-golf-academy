@@ -185,6 +185,19 @@ serve(async (req) => {
     const recurringSlots = (recurringSlotsRaw || []).filter((r: any) =>
       (r.coach_id ?? DEFAULT_COACH_ID) === targetCoachId);
 
+    // "Al terminar el paquete": not renewing (or paused) students stop
+    // holding their weekly time after the last class of the package.
+    const { data: releasedRows, error: releasedErr } = await supabase
+      .rpc("recurring_after_package_state", { _coach_id: targetCoachId });
+    if (releasedErr) console.error("[get-available-slots] after-package state:", releasedErr);
+    const releasedById = new Map<string, any>(
+      (releasedRows || []).filter((r: any) => r.free_from).map((r: any) => [r.slot_id, r]),
+    );
+    const isReleased = (slotId: string, d: string) => {
+      const w = releasedById.get(slotId);
+      return !!w && d >= String(w.free_from) && (!w.free_until || d < String(w.free_until));
+    };
+
     // Weeks the coach freed: a lesson skipped for that week (or cancelled
     // by the admin, which also marks it skipped) with skip_keep_closed=false.
     // Those (date, time) pairs are bookable again — see (b) below — and must
@@ -293,6 +306,7 @@ serve(async (req) => {
           if (r.starts_on && String(r.starts_on).slice(0, 10) > cursor) return false;
           if (r.ends_on && cursor >= String(r.ends_on).slice(0, 10)) return false;
           if (r.paused_until && cursor < String(r.paused_until).slice(0, 10)) return false;
+          if (isReleased(r.id, cursor)) return false;
           return true;
         })
         .map((r: any) => {

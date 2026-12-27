@@ -81,7 +81,7 @@ export function projectBuckets(
 // ---------- Renewals ----------
 import { isCadenceWeek } from './recurringCadence';
 
-export interface RenewalSlot { weekday: number; interval_weeks: number | null; interval_anchor: string | null; paused_until: string | null; starts_on: string | null }
+export interface RenewalSlot { weekday: number; interval_weeks: number | null; interval_anchor: string | null; paused_until: string | null; starts_on: string | null; release_from?: string | null; release_until?: string | null }
 
 /** A student "has renewed before" when they bought more than one package. */
 export function hasRenewedBefore(studentPackages: unknown[]): boolean {
@@ -108,6 +108,7 @@ export function projectRenewalDates(slots: RenewalSlot[], afterDate: string, unt
       if (s.weekday !== wd) continue;
       if (s.starts_on && d < s.starts_on) continue;
       if (s.paused_until && d < s.paused_until) continue;
+      if (s.release_from && d >= s.release_from && (!s.release_until || d < s.release_until)) continue;
       if (!isCadenceWeek(d, s.interval_anchor || s.starts_on, s.interval_weeks)) continue;
       out.push(d);
     }

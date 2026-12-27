@@ -1,3 +1,4 @@
+import { safeAfterPackageStates, isTimeReleased } from '@/lib/afterPackage';
 import { fetchMovedOccurrenceKeys } from './movedOccurrences';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -39,7 +40,7 @@ export function useCalendarMonth(monthDates: Date[]) {
 
       const recurringQuery = supabase
         .from('recurring_lesson_slots')
-        .select('id, student_id, weekday, start_time, duration_minutes, lesson_type, is_active, package_id, starts_on, interval_weeks, interval_anchor')
+        .select('id, student_id, weekday, start_time, duration_minutes, lesson_type, is_active, package_id, starts_on, paused_until, ends_on, interval_weeks, interval_anchor')
         .eq('is_active', true);
       if (coachId) recurringQuery.eq('coach_id', coachId);
 
@@ -98,6 +99,7 @@ export function useCalendarMonth(monthDates: Date[]) {
       try {
         allowedProjections = await buildProjectionBudget((recurring || []) as any);
       } catch (e) { console.warn('Calendar projection budget failed:', e); }
+      const afterPackage = await safeAfterPackageStates({ coachId });
       let movedKeys = new Set<string>();
       try {
         movedKeys = await fetchMovedOccurrenceKeys((recurring || []) as any, startDate, endDate, coachId);
@@ -149,8 +151,15 @@ export function useCalendarMonth(monthDates: Date[]) {
             ? String((r as any).starts_on).substring(0, 10)
             : null;
           if (startsOn && iso < startsOn) continue;
+          // Same rules as the week view: paused, ended, or not renewing.
+          const pausedUntil = (r as any).paused_until ? String((r as any).paused_until).substring(0, 10) : null;
+          if (pausedUntil && iso < pausedUntil) continue;
+          const endsOn = (r as any).ends_on ? String((r as any).ends_on).substring(0, 10) : null;
+          if (endsOn && iso >= endsOn) continue;
+          const released = isTimeReleased(afterPackage.get((r as any).id), iso);
           // Custom cadence: off weeks don't project the student.
           if (!isCadenceWeek(iso, (r as any).interval_anchor, (r as any).interval_weeks)) {
+            if (released) continue;
             offWeek.push({ iso, r });
             continue;
           }
@@ -181,19 +190,22 @@ export function useCalendarMonth(monthDates: Date[]) {
             }
             lessonAt.delete(`${iso}|${t}`);
           } else {
+            if (released) continue;
             if ((r as any).package_id && allowedProjections && !allowedProjections.has(`${r.id}|${iso}`)) {
               const dur = r.duration_minutes ?? 60;
               const blockingSlot = getSlotBlockedBy(t, map[iso] || []);
               if (!blockingSlot && !findCoveringLesson(iso, t) && !isPastDate(iso)) {
                 map[iso].push({
-                  id: `open-rec-${r.id}-${iso}`,
-                  kind: 'open',
-                  open_gap_reason: 'package_exhausted',
+                  id: `rec-${r.id}-${iso}`,
+                  kind: 'fixed',
                   date: iso,
                   start_time: t,
                   duration_minutes: dur,
                   lesson_type: r.lesson_type,
-                  raw: { recurring: r, exhausted: true },
+                  student_id: r.student_id,
+                  has_active_subscription: hasPaidSub(r.student_id),
+                  subscription_tier: tierOf(r.student_id),
+                  raw: { recurring: r, exhausted: true, pendingRenewal: true },
                 });
               }
               continue;

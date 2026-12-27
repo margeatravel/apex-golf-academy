@@ -35,6 +35,8 @@ import { PendingMoveBadge } from '@/components/PendingMoveBadge';
 import { StartsOnBadge } from '@/components/StartsOnBadge';
 import { PausedChip } from '@/components/recurring/PausedChip';
 import { EndsOnChip } from '@/components/recurring/EndsOnChip';
+import { AfterPackageChip } from '@/components/recurring/AfterPackageChip';
+import { safeAfterPackageStates } from '@/lib/afterPackage';
 import { CadenceBadge } from '@/components/recurring/CadenceBadge';
 import { getPendingMove, cancelPendingMove, normalizeTimeHM, formatShortDate, pendingMoveLabel } from '@/lib/pendingRecurringMove';
 import { getCancunToday } from '@/lib/cancunDate';
@@ -129,7 +131,7 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
     return localStorage.getItem('recurring-unlinked-warning-dismissed') === '1';
   });
 
-  const { data: slots = [], isLoading, refetch } = useQuery({
+  const { data: slots = [], isLoading, refetch, dataUpdatedAt: slotsUpdatedAt } = useQuery({
     queryKey: ['admin-all-recurring-slots', user?.id, isDemoModeActive() ? 'demo' : 'live'],
     enabled: isDemoModeActive() || !!user?.id,
     queryFn: async () => {
@@ -233,6 +235,14 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
         };
       });
     },
+  });
+
+  // "Al terminar el paquete" per slot; reloads whenever the slots do.
+  const { data: afterPackage } = useQuery({
+    queryKey: ['recurring-after-package', user?.id, slotsUpdatedAt],
+    enabled: !!user?.id && !isDemoModeActive(),
+    placeholderData: (prev) => prev,
+    queryFn: () => safeAfterPackageStates({ coachId: user?.id }),
   });
 
   // Open priority spots (fixed_schedule_slots) — unclaimed weekly spots students can grab
@@ -836,6 +846,7 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                         <StartsOnBadge slot={s} className="ml-1" />
                         <PausedChip slot={s} className="ml-1" />
                         <EndsOnChip slot={s} className="ml-1" />
+                        <AfterPackageChip slot={s} state={afterPackage?.get(s.id)} onAsk={() => setEditingSlot(s)} className="ml-1" />
                         <CadenceBadge weeks={s.interval_weeks} className="ml-1" />
                       </div>
                       <Link
@@ -1116,6 +1127,7 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                       <StartsOnBadge slot={s} />
                                       <PausedChip slot={s} />
                                       <EndsOnChip slot={s} />
+                                      <AfterPackageChip slot={s} state={afterPackage?.get(s.id)} onAsk={() => setEditingSlot(s)} />
                                      {isShared && (
                                        <Popover>
                                          <PopoverTrigger asChild>

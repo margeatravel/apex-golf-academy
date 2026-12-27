@@ -58,6 +58,8 @@ export function SlotTile({ slot, compact = false, selected, onClick }: Props) {
         ? `✓ ${confirmation.confirmed}/${confirmation.total}`
         : 'Sin confirmar';
 
+  // Package used up and nobody said whether they renew: time held, no class.
+  const pendingRenewal = !!(slot.raw as any)?.pendingRenewal;
   const conflictNames = slot.conflict_with ?? [];
   const hasConflict = conflictNames.length > 0;
   return (
@@ -196,6 +198,17 @@ export function SlotTile({ slot, compact = false, selected, onClick }: Props) {
       {sub && !compact && (
         <div className="truncate" style={{ fontSize: 10, opacity: 0.75 }}>
           {sub}
+        </div>
+      )}
+      {pendingRenewal && (
+        <div className="mt-0.5">
+          <span
+            className="inline-block rounded px-1 py-[1px] font-semibold"
+            style={{ color: '#F0C040', background: 'rgba(240,192,64,0.18)', border: '1px solid rgba(240,192,64,0.45)', fontSize: compact ? 8 : 9, lineHeight: 1.2 }}
+            title="Se acabó su paquete. Se le guarda la hora, pero todavía no es una clase."
+          >
+            Por renovar
+          </span>
         </div>
       )}
       {hasConflict && (

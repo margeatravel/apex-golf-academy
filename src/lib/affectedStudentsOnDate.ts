@@ -1,3 +1,4 @@
+import { safeAfterPackageStates, isTimeReleased } from '@/lib/afterPackage';
 import { supabase } from '@/integrations/supabase/client';
 import { isCadenceWeek } from '@/lib/recurringCadence';
 
@@ -191,8 +192,10 @@ export async function getFixedScheduleStudentsOnDate(
     .from('recurring_lesson_slots')
     .select('id, student_id, weekday, start_time, starts_on, paused_until, ends_on, interval_weeks, interval_anchor, is_active, package_id, pending_weekday, pending_start_time, pending_effective_date')
     .or(`coach_id.eq.${coachId},coach_id.is.null`);
+  const afterPackage = await safeAfterPackageStates({ coachId });
   const relevant = ((slots ?? []) as any[]).filter((r) => {
     if (!r.student_id) return false;
+    if (isTimeReleased(afterPackage.get(r.id), dateStr)) return false;
     const pausedUntil = day(r.paused_until);
     if (!r.is_active && !(pausedUntil && dateStr < pausedUntil)) return false;
     const pendingEff = day(r.pending_effective_date);

@@ -355,7 +355,7 @@ serve(async (req) => {
 
     let recurringConflict = false;
     if (!lessonConflict) {
-      const [{ data: recurringSlots = [] }, { data: freedRows = [] }] = await Promise.all([
+      const [{ data: recurringSlots = [] }, { data: freedRows = [] }, { data: releasedRows }] = await Promise.all([
         admin.from("recurring_lesson_slots")
           .select("id, weekday, start_time, duration_minutes, lesson_type, coach_id, starts_on, ends_on, paused_until, interval_weeks, interval_anchor, pending_effective_date, pending_weekday, pending_start_time, pending_duration_minutes, pending_lesson_type, pending_interval_weeks, pending_interval_anchor")
           .eq("is_active", true),
@@ -365,14 +365,20 @@ serve(async (req) => {
           .eq("skipped", true)
           .eq("skip_keep_closed", false)
           .not("recurring_slot_id", "is", null),
+        // Not renewing / paused after the package: they no longer hold the time.
+        admin.rpc("recurring_after_package_state", { _coach_id: targetCoachId }),
       ]);
+      const releasedIds = new Set((releasedRows || [])
+        .filter((r: any) => r.free_from && lessonDate >= String(r.free_from) &&
+          (!r.free_until || lessonDate < String(r.free_until)))
+        .map((r: any) => r.slot_id));
       const freedSlotIds = new Set((freedRows || []).map((r: any) => r.recurring_slot_id));
       const slotsWithLesson = new Set(
         (sameDayLessons || []).map((l: any) => l.recurring_slot_id).filter(Boolean),
       );
       recurringConflict = (recurringSlots || []).some((r: any) => {
         if ((r.coach_id ?? DEFAULT_COACH_ID) !== targetCoachId) return false;
-        if (freedSlotIds.has(r.id) || slotsWithLesson.has(r.id)) return false;
+        if (freedSlotIds.has(r.id) || slotsWithLesson.has(r.id) || releasedIds.has(r.id)) return false;
         // Configuration in effect on lessonDate (pending move once effective).
         const eff = r.pending_effective_date &&
           String(r.pending_effective_date).slice(0, 10) <= lessonDate;

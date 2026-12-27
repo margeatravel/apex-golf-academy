@@ -42,11 +42,12 @@ import {
 } from '@/lib/pendingRecurringMove';
 import { StartsOnField, startsOnShortLabel } from '@/components/recurring/StartsOnField';
 import { EndsOnField } from '@/components/recurring/EndsOnField';
-import { PauseSlotControl } from '@/components/recurring/PauseSlotControl';
+import { useAfterPackageDraft } from '@/components/recurring/useAfterPackageDraft';
 import { ReassignConflictDialog, type ReassignChoice } from '@/components/recurring/ReassignConflictDialog';
 import { CadenceSelect } from '@/components/recurring/CadenceSelect';
 import { CadencePreview } from '@/components/recurring/CadencePreview';
 import { mondayOf, firstWeekdayOnOrAfter, coincidenceWeeks } from '@/lib/recurringCadence';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface Slot {
   id: string;
@@ -103,6 +104,7 @@ function normalizeTime(t: string) {
 export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Props) {
   const { toast } = useToast();
   const { user } = useAuth();
+  const { language } = useLanguage();
   const [studentId, setStudentId] = useState('');
   const [weekday, setWeekday] = useState('2');
   const [startTime, setStartTime] = useState('09:00');
@@ -137,6 +139,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
   const [endsOnDraft, setEndsOnDraft] = useState('');
   const [showEndsOnEditor, setShowEndsOnEditor] = useState(false);
   const [cancellingPending, setCancellingPending] = useState(false);
+  const afterPackage = useAfterPackageDraft(slot?.id, open);
 
   // A slot with a scheduled move is edited one leg at a time.
   const pendingMove = slot ? getPendingMove(slot) : null;
@@ -301,6 +304,42 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
     if (!slot) return;
     if (!studentId) {
       toast({ title: 'Pick a student', variant: 'destructive' });
+      return;
+    }
+    // A renewal decision belongs to the current student only.
+    const saveDecision = afterPackage.changed && studentId === slot.student_id;
+    if (saveDecision && afterPackage.problem) {
+      toast({ title: afterPackage.problem, variant: 'destructive' });
+      return;
+    }
+    const initialStartsOn = slot.starts_on ? String(slot.starts_on).substring(0, 10) : '';
+    const onlyDecision =
+      saveDecision &&
+      !timeChanged &&
+      parseInt(duration, 10) === (slotAny.duration_minutes ?? 60) &&
+      lessonType === (slotAny.lesson_type ?? 'Range') &&
+      intervalWeeks === Number(slotAny.interval_weeks ?? 1) &&
+      !anchorOverride &&
+      noPackageOverride === !slot.package_id &&
+      (noPackageOverride
+        ? noPackageIntentional === !!slot.no_package_intentional
+        : !packageId || packageId === slot.package_id) &&
+      applyMode === 'now' &&
+      (!startsOnDraft || startsOnDraft === initialStartsOn) &&
+      (endsOnDraft || '') === (slot.ends_on ? String(slot.ends_on).substring(0, 10) : '');
+    if (onlyDecision) {
+      // Nothing else changed: leave the schedule and its lessons alone.
+      setSaving(true);
+      try {
+        await afterPackage.save();
+        toast({ title: language === 'en' ? 'Saved' : 'Guardado' });
+        onSaved?.();
+        onOpenChange(false);
+      } catch (e: any) {
+        toast({ title: 'Error', description: e?.message, variant: 'destructive' });
+      } finally {
+        setSaving(false);
+      }
       return;
     }
     if (!packageId && !noPackageOverride) {
@@ -711,6 +750,8 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         }
       }
 
+      if (saveDecision) await afterPackage.save();
+
       if (reassign) {
         // Regenerate for both students (edited one only if not already done above).
         if (!(updateFuture || scheduled || startsOnOnly)) {
@@ -1056,6 +1097,8 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             <StartsOnField value={startsOnDraft} onChange={setStartsOnDraft} labelClassName="text-xs" />
           )}
 
+          {studentId === slot?.student_id && afterPackage.node}
+
           {/* Existing future end date: show it and let the coach edit just that date. */}
           {!segmentEdit &&
             slot &&
@@ -1171,14 +1214,6 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
               Removes the student from this weekly slot and posts it as an open spot Scratch / Pro members can claim.
             </p>
           </div>
-          {slot?.id && (
-            <div className="pt-3 border-t border-white/10">
-              <Label className="text-xs">Pausar hasta / Pause until</Label>
-              <div className="mt-1.5">
-                <PauseSlotControl slot={slot} onDone={() => onSaved?.()} />
-              </div>
-            </div>
-          )}
         </div>
 
         <DialogFooter>

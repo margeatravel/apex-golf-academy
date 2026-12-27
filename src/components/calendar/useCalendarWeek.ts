@@ -1,3 +1,4 @@
+import { safeAfterPackageStates, isTimeReleased } from '@/lib/afterPackage';
 import { fetchMovedOccurrenceKeys } from './movedOccurrences';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -96,6 +97,8 @@ export function useCalendarWeek(weekDates: Date[]) {
         // Budget unknown: render package slots as fixed, never as open.
         console.warn('Calendar projection budget failed:', e);
       }
+
+      const afterPackage = await safeAfterPackageStates({ coachId });
 
       // ── unclaimed open priority spots (weekly recurring openings)
       const openQuery = supabase
@@ -380,8 +383,11 @@ export function useCalendarWeek(weekDates: Date[]) {
             ? String((r as any).ends_on).substring(0, 10)
             : null;
           if (endsOn && iso >= endsOn) continue;
+          // Not renewing / paused after the package: the time is empty.
+          const released = isTimeReleased(afterPackage.get((r as any).id), iso);
           // Custom cadence: off weeks don't project the student.
           if (!isCadenceWeek(iso, (r as any).interval_anchor, (r as any).interval_weeks)) {
+            if (released) continue;
             offWeek.push({ iso, r });
             continue;
           }
@@ -490,14 +496,15 @@ export function useCalendarWeek(weekDates: Date[]) {
               }
             }
           } else {
+            if (released) continue;
             // projected recurring slot, no concrete lesson yet.
             // If the slot is tied to a package, only render while the package
             // still has projection budget — otherwise the time appears empty
             // so the coach can re-book or attach a new package.
             if (r.package_id && allowedProjections && !allowedProjections.has(`${r.id}|${iso}`)) {
               // Package exhausted — the student KEEPS the weekly time until the
-              // coach ends the recurring schedule (renewal pending). The tile
-              // stays theirs with a red "0" badge; booking already treats the
+              // coach ends the recurring schedule or marks them as not renewing.
+              // The tile stays theirs with a "Por renovar" badge; booking already treats the
               // recurring time as taken (get-available-slots). To release the
               // time, the coach deletes the recurring schedule ("keep time open").
               const blockingSlot = getSlotBlockedBy(t, map[iso] || []);
@@ -516,7 +523,7 @@ export function useCalendarWeek(weekDates: Date[]) {
                   shared_with: sharedWith(r.package_id, r.student_id),
                   has_active_subscription: hasPaidSub(r.student_id),
                   subscription_tier: tierOf(r.student_id),
-                  package_remaining: 0,
+                  package_remaining: null,
                   raw: { recurring: r, exhausted: true, pendingRenewal: true },
                 });
               }
