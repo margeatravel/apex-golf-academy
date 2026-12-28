@@ -35,8 +35,6 @@ export function lessonPricingPdfIssue(pricing: LessonPricingPdfData): string | n
 export interface PricingFlyerVariant {
   /** Text of the gold label under the title. */
   badge: string;
-  /** Small text under each price; replaces the "MXN | Pro" line. */
-  priceNote: string;
   title: string;
 }
 
@@ -64,7 +62,7 @@ export async function createLessonPricingPdf(pricing: LessonPricingPdfData, vari
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...WHITE);
     doc.text(money(price), PRICE_X, (top + 33) * PX, { align: 'center' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.setTextColor(...GOLD);
-    doc.text(variant ? variant.priceNote : proPrice > 0 ? `MXN   |   Pro ${money(proPrice)}` : 'MXN', PRICE_X, (top + 78) * PX, { align: 'center' });
+    doc.text(proPrice > 0 ? `MXN   |   Pro ${money(proPrice)}` : 'MXN', PRICE_X, (top + 78) * PX, { align: 'center' });
   };
 
   drawPrice(pricing.individual_price, pricing.pro_individual_price, 1595);

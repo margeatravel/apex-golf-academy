@@ -1,82 +1,71 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Loader2, Pencil } from 'lucide-react';
+import { Crown, Download, Loader2, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { supabase } from '@/integrations/supabase/client';
 import { deliverClientPlansPdf } from '@/lib/clientPlansPdf';
 
-type Kind = 'friends_family' | 'friends_family_pro';
-/** Pesos per size; missing = the coach hasn't set it. Never filled in for him. */
-type Prices = Partial<Record<'1' | '10' | '20' | '30', number>>;
 const SIZES = ['1', '10', '20', '30'] as const;
+const KINDS = ['friends_family', 'friends_family_pro'] as const;
+type Size = (typeof SIZES)[number];
+type Kind = (typeof KINDS)[number];
+/** Pesos per size; missing = the coach hasn't set it. Never filled in for him. */
+type Prices = Record<Kind, Partial<Record<Size, number>>>;
+const EMPTY: Prices = { friends_family: {}, friends_family_pro: {} };
 
-const TEXT: Record<Kind, { title: string; subtitle: string; badge: string; note: string; file: string }> = {
-  friends_family: {
-    title: 'Friends and Family',
-    subtitle: 'Solo tú los ves. No cambian tus precios normales.',
-    badge: 'FRIENDS AND FAMILY',
-    note: 'MXN',
-    file: 'Margea-Golf-Academy-Friends-and-Family.pdf',
-  },
-  friends_family_pro: {
-    title: 'Friends and Family Pro',
-    subtitle: 'Para quien tiene la suscripción Pro. Solo tú los ves.',
-    badge: 'FRIENDS AND FAMILY PRO',
-    note: 'MXN   |   Con plan Pro',
-    file: 'Margea-Golf-Academy-Friends-and-Family-Pro.pdf',
-  },
-};
+const label = (size: Size) => (size === '1' ? '1 clase' : `${size} clases`);
+const money = (n?: number) => (n ? `$${n.toLocaleString('en-US')} MXN` : 'Sin precio');
 
-const label = (size: string) => (size === '1' ? '1 clase' : `${size} clases`);
-const money = (n: number) => `$${n.toLocaleString('en-US')} MXN`;
-
-export function FriendsFamilyPricing({ userId, kind }: { userId: string; kind: Kind }) {
-  const text = TEXT[kind];
+/** Private price list: regular and Pro price per size, edited together, one PDF. */
+export function FriendsFamilyPricing({ userId }: { userId: string }) {
   const qc = useQueryClient();
-  const key = ['private-lesson-pricing', userId, kind];
+  const key = ['private-lesson-pricing', userId];
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const { data: row, error } = await supabase
+      const { data: rows, error } = await supabase
         .from('private_lesson_pricing' as any)
-        .select('pricing')
-        .eq('coach_id', userId)
-        .eq('kind', kind)
-        .maybeSingle();
+        .select('kind, pricing')
+        .eq('coach_id', userId);
       if (error) throw error;
-      return ((row as any)?.pricing ?? {}) as Prices;
+      const out: Prices = { friends_family: {}, friends_family_pro: {} };
+      ((rows as any[]) ?? []).forEach((r) => { if (r.kind in out) out[r.kind as Kind] = r.pricing ?? {}; });
+      return out;
     },
   });
-  const prices = useMemo<Prices>(() => data ?? {}, [data]);
-  const missing = SIZES.filter((s) => !(Number(prices[s]) > 0));
+  const prices = useMemo<Prices>(() => data ?? EMPTY, [data]);
+  const complete = !isLoading && !isError && KINDS.every((k) => SIZES.every((s) => Number(prices[k][s]) > 0));
 
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const startEditing = () => {
-    setDraft(Object.fromEntries(SIZES.map((s) => [s, prices[s] ? String(prices[s]) : ''])));
+    setDraft(Object.fromEntries(KINDS.flatMap((k) => SIZES.map((s) => [`${k}-${s}`, prices[k][s] ? String(prices[k][s]) : '']))));
     setEditing(true);
   };
 
   const save = async () => {
-    const next: Prices = {};
-    for (const s of SIZES) {
-      const raw = (draft[s] ?? '').replace(/[$,\s]/g, '');
-      if (!raw) continue;
-      const n = Number(raw);
-      if (!Number.isInteger(n) || n <= 0) {
-        toast.error(`El precio de ${label(s)} no es válido`);
-        return;
+    const next: Prices = { friends_family: {}, friends_family_pro: {} };
+    for (const k of KINDS) {
+      for (const s of SIZES) {
+        const raw = (draft[`${k}-${s}`] ?? '').replace(/[$,\s]/g, '');
+        if (!raw) continue;
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n <= 0) {
+          toast.error(`El precio${k === 'friends_family_pro' ? ' Pro' : ''} de ${label(s)} no es válido`);
+          return;
+        }
+        next[k][s] = n;
       }
-      next[s] = n;
     }
     setSaving(true);
     try {
+      const updated_at = new Date().toISOString();
       const { error } = await supabase
         .from('private_lesson_pricing' as any)
-        .upsert({ coach_id: userId, kind, pricing: next, updated_at: new Date().toISOString() } as any, { onConflict: 'coach_id,kind' });
+        .upsert(KINDS.map((kind) => ({ coach_id: userId, kind, pricing: next[kind], updated_at })) as any, { onConflict: 'coach_id,kind' });
       if (error) throw error;
       qc.setQueryData(key, next);
       toast.success('Precios guardados');
@@ -92,51 +81,65 @@ export function FriendsFamilyPricing({ userId, kind }: { userId: string; kind: K
   const [pdf, setPdf] = useState<Blob | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const complete = !isLoading && !isError && missing.length === 0;
   useEffect(() => {
     let current = true;
     setPdf(null);
     setFailed(false);
     if (!complete) return;
+    const { friends_family: regular, friends_family_pro: pro } = prices;
     import('@/lib/lessonPricingPdf')
       .then(({ createLessonPricingPdf }) =>
         createLessonPricingPdf(
           {
-            individual_price: prices['1']!,
-            pro_individual_price: 0,
-            packages: [10, 20, 30].map((n) => ({ lessons: n, price: prices[String(n) as '10' | '20' | '30']!, pro_price: 0 })),
+            individual_price: regular['1']!,
+            pro_individual_price: pro['1']!,
+            packages: (['10', '20', '30'] as const).map((s) => ({ lessons: Number(s), price: regular[s]!, pro_price: pro[s]! })),
           },
-          { badge: text.badge, priceNote: text.note, title: `Margea Golf Academy - ${text.title}` },
+          { badge: 'FRIENDS AND FAMILY', title: 'Margea Golf Academy - Friends and Family' },
         ))
       .then((blob) => { if (current) setPdf(blob); })
       .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [complete, prices, attempt, text]);
+  }, [complete, prices, attempt]);
 
   const download = async () => {
     if (!complete) {
-      toast.error('Primero pon los 4 precios');
+      toast.error('Primero pon todos los precios');
       startEditing();
       return;
     }
     if (!pdf) { setAttempt((n) => n + 1); return; }
     try {
-      await deliverClientPlansPdf(pdf, text.file, `${text.title} - Margea Golf Academy`);
+      await deliverClientPlansPdf(pdf, 'Margea-Golf-Academy-Friends-and-Family.pdf', 'Friends and Family - Margea Golf Academy');
     } catch {
       toast.error('No se pudo descargar el PDF');
     }
   };
 
+  const field = (k: Kind, s: Size, text: string, color: string) => (
+    <div>
+      <label htmlFor={`${k}-${s}`} className="mb-1 block text-xs" style={{ color }}>{text}</label>
+      <Input
+        id={`${k}-${s}`}
+        inputMode="numeric"
+        value={draft[`${k}-${s}`] ?? ''}
+        onChange={(e) => setDraft((d) => ({ ...d, [`${k}-${s}`]: e.target.value }))}
+        placeholder="Tu precio"
+        className="h-10"
+      />
+    </div>
+  );
+
   return (
     <section
-      aria-label={text.title}
+      aria-label="Friends and Family"
       className="rounded-2xl p-5 space-y-4"
       style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(240,192,64,0.25)' }}
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold" style={{ color: '#F5F0E8' }}>{text.title}</h2>
-          <p className="text-xs mt-0.5" style={{ color: '#E8D5B0', opacity: 0.75 }}>{text.subtitle}</p>
+          <h2 className="text-base font-bold" style={{ color: '#F5F0E8' }}>Friends and Family</h2>
+          <p className="text-xs mt-0.5" style={{ color: '#E8D5B0', opacity: 0.75 }}>Solo tú los ves. No cambian tus precios normales.</p>
         </div>
         {!editing && !isLoading && !isError && (
           <Button size="sm" variant="ghost" onClick={startEditing} className="h-9 gap-1.5 text-ivory/80 hover:text-ivory hover:bg-white/10">
@@ -158,7 +161,7 @@ export function FriendsFamilyPricing({ userId, kind }: { userId: string; kind: K
               disabled={complete && !pdf && !failed}
               className="inline-flex h-8 w-fit items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition hover:brightness-105 disabled:opacity-70"
               style={{ background: '#F0C040', color: '#1B3A2C' }}
-              aria-label={`Descargar PDF ${text.title}`}
+              aria-label="Descargar PDF Friends and Family"
             >
               {complete && !pdf && !failed ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
               {failed ? 'Reintentar PDF' : 'Descargar PDF'}
@@ -166,21 +169,26 @@ export function FriendsFamilyPricing({ userId, kind }: { userId: string; kind: K
           )}
           <div className="space-y-2">
             {SIZES.map((s) => (
-              <div key={s} className="flex items-center justify-between gap-3 rounded-xl px-4 py-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
-                <label htmlFor={`${kind}-${s}`} className="text-sm font-semibold" style={{ color: '#F5F0E8' }}>{label(s)}</label>
+              <div key={s} className="rounded-xl px-4 py-3" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}>
                 {editing ? (
-                  <Input
-                    id={`${kind}-${s}`}
-                    inputMode="numeric"
-                    value={draft[s] ?? ''}
-                    onChange={(e) => setDraft((d) => ({ ...d, [s]: e.target.value }))}
-                    placeholder="Tu precio"
-                    className="h-10 w-36 text-right"
-                  />
+                  <>
+                    <p className="mb-2 text-sm font-semibold" style={{ color: '#F5F0E8' }}>{label(s)}</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      {field('friends_family', s, 'Normal', '#E8D5B0')}
+                      {field('friends_family_pro', s, 'Con plan Pro', '#D9AA42')}
+                    </div>
+                  </>
                 ) : (
-                  <span className="text-sm font-bold" style={{ color: '#E8D5B0', opacity: prices[s] ? 1 : 0.6 }}>
-                    {prices[s] ? money(prices[s]!) : 'Sin precio'}
-                  </span>
+                  <>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-semibold" style={{ color: '#F5F0E8' }}>{label(s)}</span>
+                      <span className="text-sm font-bold" style={{ color: '#E8D5B0' }}>{money(prices.friends_family[s])}</span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-3 text-xs font-medium" style={{ color: '#D9AA42' }}>
+                      <span className="inline-flex items-center gap-1"><Crown className="h-3 w-3" /> Con plan Pro</span>
+                      <span>{money(prices.friends_family_pro[s])}</span>
+                    </div>
+                  </>
                 )}
               </div>
             ))}

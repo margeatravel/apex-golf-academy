@@ -2311,10 +2311,7 @@ export function AdminLessonPricingPage() {
           )}
           {/* Own table, never shown to students and never used for checkout. */}
           {role === 'admin' && userId && !isDemoModeActive() && (
-            <>
-              <FriendsFamilyPricing userId={userId} kind="friends_family" />
-              <FriendsFamilyPricing userId={userId} kind="friends_family_pro" />
-            </>
+            <FriendsFamilyPricing userId={userId} />
           )}
         </>
       )}
