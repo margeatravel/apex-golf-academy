@@ -1,6 +1,7 @@
 import { DateField } from '@/components/ui/date-field';
 import { Label } from '@/components/ui/label';
 import { getCancunToday } from '@/lib/cancunDate';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface Props {
   /** '' = no end date: lessons run until the package lasts. */
@@ -22,17 +23,18 @@ interface Props {
  */
 export function EndsOnField({ value, onChange, min, className, labelClassName }: Props) {
   const today = getCancunToday();
+  const en = useLanguage().language === 'en';
   return (
     <div className={className ?? 'space-y-2'}>
       <div className="flex items-center justify-between">
-        <Label className={labelClassName}>Ends on</Label>
+        <Label className={labelClassName}>{en ? 'Ends on' : 'Termina el'}</Label>
         {value && (
           <button
             type="button"
             onClick={() => onChange('')}
             className="text-[11px] text-[#F0C040] hover:underline"
           >
-            No end date
+            {en ? 'No end date' : 'Quitar fecha final'}
           </button>
         )}
       </div>
@@ -40,12 +42,12 @@ export function EndsOnField({ value, onChange, min, className, labelClassName }:
         value={value || undefined}
         min={min ?? today}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="No end date"
+        placeholder={en ? 'No end date' : 'Sin fecha final'}
       />
       <p className="text-xs text-muted-foreground">
         {value
-          ? 'No lessons are scheduled on or after this date. If the package runs out first, the package wins.'
-          : 'No end date — lessons are scheduled only until the package lasts.'}
+          ? en ? 'No lessons are scheduled on or after this date.' : 'Desde esta fecha ya no se le agendan clases.'
+          : en ? 'No end date.' : 'Sin fecha final.'}
       </p>
     </div>
   );

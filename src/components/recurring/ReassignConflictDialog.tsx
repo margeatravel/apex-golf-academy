@@ -15,9 +15,11 @@ import { Loader2 } from 'lucide-react';
 import {
   WEEKDAYS_SHORT_LABEL,
   fmtTime12h,
+  formatShortDate,
   findRecurringMoveConflictSlots,
   type RecurringConflictSlot,
 } from '@/lib/pendingRecurringMove';
+import { getCancunToday } from '@/lib/cancunDate';
 import { getSlotDurationMinutes, timeToMinutes } from '@/components/calendar/calendarTypes';
 
 export type ReassignChoice =
@@ -66,6 +68,8 @@ export function ReassignConflictDialog(p: Props) {
   const c = p.conflict;
   const name = c.studentName;
   const when = `${WEEKDAYS_SHORT_LABEL[c.weekday]} ${fmtTime12h(c.startTime)}`;
+
+  const laterDate = p.effectiveDate > getCancunToday() ? formatShortDate(p.effectiveDate, 'es') : null;
 
   const confirm = async () => {
     setErr(null);
@@ -127,7 +131,8 @@ export function ReassignConflictDialog(p: Props) {
         <AlertDialogHeader>
           <AlertDialogTitle>Horario ocupado</AlertDialogTitle>
           <AlertDialogDescription>
-            Este horario es de {name} ({when}). ¿Qué hacemos con {name}?
+            Este horario es de {name} ({when}). ¿Qué hacemos con {name}
+            {laterDate ? ` a partir del ${laterDate}? Antes de esa fecha sigue igual.` : ' desde hoy?'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-2">
@@ -152,7 +157,7 @@ export function ReassignConflictDialog(p: Props) {
               </div>
             </div>
           )}
-          {opt('remove', 'Quitar horario fijo')}
+          {opt('remove', laterDate ? `Quitar su horario fijo desde el ${laterDate}` : 'Quitar su horario fijo desde hoy')}
           {err && <p className="text-xs text-destructive">{err}</p>}
         </div>
         <AlertDialogFooter>

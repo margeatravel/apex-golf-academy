@@ -485,6 +485,20 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         return;
       }
     }
+    if (scheduled && endsOnDraft && endsOnDraft <= effectiveDate) {
+      // The schedule would end before the change starts: it would never apply.
+      const end = formatShortDate(endsOnDraft, en ? 'en' : 'es');
+      const from = formatShortDate(effectiveDate, en ? 'en' : 'es');
+      setShowEndsOnEditor(true);
+      toast({
+        title: en ? `This schedule ends on ${end}` : `Este horario termina el ${end}`,
+        description: en
+          ? `The change starts on ${from}, so it would never apply. Remove or move the end date.`
+          : `El cambio empieza el ${from}, así que nunca se aplicaría. Quita la fecha final o ponla después.`,
+        variant: 'destructive',
+      });
+      return;
+    }
     setSaving(true);
     try {
       const newTime = startTime.length === 5 ? `${startTime}:00` : startTime;
@@ -607,12 +621,22 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
           pending_duration_minutes: pr.pending_duration_minutes, pending_lesson_type: pr.pending_lesson_type,
           pending_package_id: pr.pending_package_id, pending_no_package_intentional: pr.pending_no_package_intentional,
           pending_interval_weeks: pr.pending_interval_weeks, pending_interval_anchor: pr.pending_interval_anchor,
-          interval_anchor: pr.interval_anchor, updated_at: pr.updated_at,
+          interval_anchor: pr.interval_anchor, ends_on: pr.ends_on, updated_at: pr.updated_at,
         };
         let otherPatch: Record<string, any>;
         if (choice.kind === 'remove') {
-          otherPatch = { is_active: false, updated_at: new Date().toISOString() };
-          otherLabel = 'sin horario fijo';
+          // Change on a later date: they keep their time until that day (ends_on
+          // is exclusive; the nightly job retires the slot once it arrives).
+          const currentEnd = pr.ends_on ? String(pr.ends_on).substring(0, 10) : null;
+          otherPatch = scheduled
+            ? {
+                ends_on: currentEnd && currentEnd < effectiveDate ? currentEnd : effectiveDate,
+                updated_at: new Date().toISOString(),
+              }
+            : { is_active: false, updated_at: new Date().toISOString() };
+          otherLabel = scheduled
+            ? `sin horario fijo desde el ${formatShortDate(effectiveDate, 'es')}`
+            : 'sin horario fijo';
         } else {
           const tWd = choice.kind === 'swap' ? slot.weekday : choice.weekday;
           const tHM = choice.kind === 'swap' ? String(slot.start_time).substring(0, 5) : choice.startTime;
