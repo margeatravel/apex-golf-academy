@@ -12,6 +12,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
+import { StartsOnBadge } from '@/components/StartsOnBadge';
 import { CadenceBadge } from '@/components/recurring/CadenceBadge';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -119,6 +120,7 @@ export function RecurringScheduleCard({ studentId, packages = [] }: Props) {
                 >
                   <div className="text-sm">
                     <span className="font-medium">{WEEKDAYS[s.weekday]} {fmtTime(s.start_time)}</span>
+                    <StartsOnBadge slot={s} className="ml-1" />
                     <CadenceBadge weeks={s.interval_weeks} className="ml-1" />
                     <span className="text-muted-foreground"> · {s.lesson_type} · {s.duration_minutes} min</span>
                     {s.package_id && (

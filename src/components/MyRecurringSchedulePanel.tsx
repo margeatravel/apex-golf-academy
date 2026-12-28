@@ -11,6 +11,7 @@ import { useStudentPreview } from '@/contexts/StudentPreviewContext';
 import { isDemoModeActive } from '@/contexts/DemoModeContext';
 import { toast } from 'sonner';
 import { fmtSlotTime } from '@/components/FixedScheduleCalendar';
+import { StudentStartsOnBadge } from '@/components/student/StudentStartsOnBadge';
 import { CadenceBadge } from '@/components/recurring/CadenceBadge';
 import { translateLessonType } from '@/lib/lessonTypeLabel';
 import {
@@ -38,6 +39,8 @@ interface OwnSchedule {
   durationMinutes: number;
   lessonType?: string | null;
   hasPendingMove: boolean;
+  /** First date of the schedule (YYYY-MM-DD) when it hasn't started yet. */
+  startsOn?: string | null;
 }
 
 /** A recurring slot that belongs to someone else: a family member, or a
@@ -154,6 +157,7 @@ export function MyRecurringSchedulePanel({
         durationMinutes: Number(s.duration_minutes ?? 60),
         lessonType: s.lesson_type ?? null,
         hasPendingMove: !!s.pending_weekday,
+        startsOn: s.starts_on ?? null,
       }));
     const fromFixed: OwnSchedule[] = (claimedFixed ?? []).map((s: any) => ({
       id: s.id,
@@ -192,6 +196,7 @@ export function MyRecurringSchedulePanel({
         durationMinutes: Number(s.duration_minutes ?? 60),
         lessonType: s.lesson_type ?? null,
         hasPendingMove: false,
+        startsOn: s.starts_on ?? null,
         ownerName: String(s.student_name ?? ''),
         source: s.source === 'family' ? ('family' as const) : ('shared' as const),
         intervalWeeks: s.interval_weeks != null ? Number(s.interval_weeks) : null,
@@ -578,6 +583,7 @@ export function MyRecurringSchedulePanel({
                                 ? ` · ${translateLessonType(slot.lessonType, language === 'es' ? 'es' : 'en')}`
                                 : ''}
                             </p>
+                            <StudentStartsOnBadge startsOn={slot.startsOn} className="mt-2" />
                           </div>
                           {slot.hasPendingMove ? (
                             <Badge className="shrink-0 bg-amber-500/15 text-amber-300 border border-amber-400/30">
@@ -645,6 +651,7 @@ export function MyRecurringSchedulePanel({
                                 ? ` · ${translateLessonType(slot.lessonType, language === 'es' ? 'es' : 'en')}`
                                 : ''}
                             </p>
+                            <StudentStartsOnBadge startsOn={slot.startsOn} className="mt-2" />
                             {slot.intervalWeeks != null && slot.intervalWeeks > 1 && (
                               <div className="mt-2">
                                 <CadenceBadge weeks={slot.intervalWeeks} />

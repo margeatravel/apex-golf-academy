@@ -1191,6 +1191,7 @@ export default function StudentDashboard() {
                     {DAYS_FULL[s.weekday]}
                   </span>
                   <span className="block text-ivory/75 text-[11px] mt-0.5 whitespace-nowrap">{fmtTime12(s.start_time)}</span>
+                  <StudentStartsOnBadge startsOn={s.starts_on} className="mt-1" />
                 </span>
               ))}
               {recurringSlots.length > 2 && (
