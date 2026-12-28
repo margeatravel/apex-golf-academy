@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { Calendar, Package, Video, BookOpen, FileText, Trophy } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Calendar, Package, Video, BookOpen, FileText, Trophy, Lock } from 'lucide-react';
 import { formatLessonDate, formatLessonTime } from '@/lib/formatLessonDateTime';
 import { Button } from '@/components/ui/button';
 import { CreateReportModal } from '@/components/CreateReportModal';
 import { ReportPreviewModal } from '@/components/ReportPreviewModal';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { SignedGolfMediaImg } from '@/components/SignedGolfMedia';
 import { useSignedGolfMediaUrl } from '@/hooks/useSignedGolfMediaUrl';
 import { useSignedLessonVideoUrl } from '@/hooks/useSignedLessonVideoUrl';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSignedMediaUrl } from '@/hooks/useSignedMediaUrl';
+import { previewSource } from '@/lib/mediaPreview';
 import { usePlanColors, resolvePlanColor } from '@/hooks/usePlanColors';
 
 export type Visibility = {
@@ -37,6 +39,26 @@ interface Props {
   canCreateReport?: boolean;
   /** Parents can generate + download, but not save to student_reports. */
   canSaveReport?: boolean;
+  /** The parent has no paid plan: show the videos blurred, without opening them. */
+  videosLocked?: boolean;
+}
+
+/** Same tile for a parent without a plan. The file itself is never linked. */
+function LockedFamilyMediaTile({ item, untitled }: { item: any; untitled: string }) {
+  const picture = useSignedMediaUrl(previewSource(item));
+  return (
+    <Link to="/plans" className="glass-card-sm block overflow-hidden">
+      <div className="relative w-full aspect-video overflow-hidden bg-black/30">
+        {picture && <img src={picture} alt="" draggable={false} className="h-full w-full object-cover blur-[2px] scale-[1.02]" />}
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="h-9 w-9 rounded-full flex items-center justify-center" style={{ background: 'rgba(240,192,64,0.9)' }}>
+            <Lock className="h-4 w-4 text-black" />
+          </span>
+        </div>
+      </div>
+      <p className="text-xs text-ivory/70 px-2 py-1 truncate">{item.title || untitled}</p>
+    </Link>
+  );
 }
 
 /**
@@ -46,20 +68,16 @@ interface Props {
 function FamilyMediaTile({ item, fallbackLabel, untitled }: { item: any; fallbackLabel: string; untitled: string }) {
   const signedLessonFile = useSignedLessonVideoUrl(item.file_url);
   const signedGolfFile = useSignedGolfMediaUrl(item.file_url);
-  const signedLessonThumb = useSignedLessonVideoUrl(item.thumbnail_url);
+  const picture = useSignedMediaUrl(previewSource(item));
   const href = signedLessonFile ?? signedGolfFile ?? undefined;
 
   return (
     <a href={href} target="_blank" rel="noreferrer" className="glass-card-sm block overflow-hidden">
-      {item.thumbnail_url ? (
-        signedLessonThumb ? (
-          <img src={signedLessonThumb} alt="" className="w-full aspect-video object-cover" />
-        ) : (
-          <SignedGolfMediaImg src={item.thumbnail_url} alt="" className="w-full aspect-video object-cover" />
-        )
+      {picture ? (
+        <img src={picture} alt="" className="w-full aspect-video object-cover" />
       ) : (
         <div className="w-full aspect-video flex items-center justify-center text-ivory/40 text-xs">
-          {item.media_type ?? fallbackLabel}
+          {fallbackLabel}
         </div>
       )}
       <p className="text-xs text-ivory/70 px-2 py-1 truncate">{item.title || untitled}</p>
@@ -67,9 +85,9 @@ function FamilyMediaTile({ item, fallbackLabel, untitled }: { item: any; fallbac
   );
 }
 
-export function ChildOverview({ childId, visibility, canCreateReport = true, canSaveReport = true }: Props) {
+export function ChildOverview({ childId, visibility, canCreateReport = true, canSaveReport = true, videosLocked = false }: Props) {
   const v = { ...DEFAULT_VISIBILITY, ...(visibility ?? {}) };
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const qc = useQueryClient();
   // Accent color comes from the VIEWER's plan (billing_plans via usePlanColors),
   // falling back to the portal gold when there is no paid plan.
@@ -354,7 +372,9 @@ export function ChildOverview({ childId, visibility, canCreateReport = true, can
             <p className="text-xs text-ivory/40">{t('home.childOverviewNoUploads')}</p>
           ) : (
             <div className="grid grid-cols-2 gap-2">
-              {media.map((m: any) => (
+              {media.map((m: any) => videosLocked ? (
+                <LockedFamilyMediaTile key={m.id} item={m} untitled={t('home.childOverviewUntitled')} />
+              ) : (
                 <FamilyMediaTile
                   key={m.id}
                   item={m}
@@ -363,6 +383,15 @@ export function ChildOverview({ childId, visibility, canCreateReport = true, can
                 />
               ))}
             </div>
+          )}
+          {videosLocked && media.length > 0 && (
+            <Link
+              to="/plans"
+              className="mt-3 flex items-center justify-center gap-2 rounded-full bg-gold-accent px-4 py-2.5 text-sm font-semibold text-black"
+            >
+              <Lock className="h-4 w-4" />
+              {language === 'es' ? 'Ver sus videos desde el plan Familiar' : 'Watch the videos from the Family plan'}
+            </Link>
           )}
         </section>
       )}

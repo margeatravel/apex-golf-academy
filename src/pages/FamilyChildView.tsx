@@ -1,7 +1,7 @@
 import { useParams, Navigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, hasVideosAccess } from '@/contexts/AuthContext';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -10,7 +10,7 @@ import { getTierTheme } from '@/lib/tierTheme';
 
 export default function FamilyChildView() {
   const { childId } = useParams<{ childId: string }>();
-  const { user, effectivePlan, loading: authLoading } = useAuth();
+  const { user, effectivePlan, graceUntil, trialEndsAt, loading: authLoading } = useAuth();
   const { t } = useLanguage();
   // Accent comes from the VIEWER's plan (same source as the rest of the portal).
   const tierTheme = getTierTheme(effectivePlan);
@@ -97,7 +97,7 @@ export default function FamilyChildView() {
 
       <main className="px-4 py-4 space-y-4 max-w-2xl mx-auto">
         {/* Parents can create/download their child's lesson report (generate-student-report already authorizes family parents). */}
-        <ChildOverview childId={childId!} visibility={(link as any).visibility as Visibility} canCreateReport canSaveReport={false} />
+        <ChildOverview childId={childId!} visibility={(link as any).visibility as Visibility} canCreateReport canSaveReport={false} videosLocked={!hasVideosAccess(effectivePlan, graceUntil, trialEndsAt)} />
       </main>
     </div>
   );
