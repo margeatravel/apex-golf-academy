@@ -1033,13 +1033,17 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                               const isShared = sharedNames.length > 0;
                               const tierStyle = subscriptionTierStyle(s.subscription_tier);
                               // Paused slots render as one thin grey row, not a full card:
-                              // name, time, "Pausado hasta 9 dic" + "Cambia 16 dic" when a
+                              // name, time, gold "Regresa 9 dic" chip + "Cambia 16 dic" when a
                               // scheduled change applies. Click opens the same action sheet.
                               const pausedUntil = s.paused_until ? String(s.paused_until).substring(0, 10) : null;
                               const isPaused = !!pausedUntil && pausedUntil > todayStr;
                               if (isPaused) {
                                 const pausedMove = getPendingMove(s);
                                 const pausedHasMove = !!pausedMove && pausedMove.effectiveDate > todayStr;
+                                // First real class after the pause (the pause may end on another weekday).
+                                const pausedReturn = pausedUntil >= '2099-01-01'
+                                  ? null
+                                  : nextReturnDate(s, [todayStr, ...((skippedBySlot as Record<string, string[]>)[s.id] ?? [])]);
                                 return (
                                   <div
                                     key={s.id}
@@ -1064,6 +1068,8 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                       {fmtTime(s.start_time)} ·{' '}
                                       {pausedUntil >= '2099-01-01'
                                         ? 'Pausa indefinida'
+                                        : pausedReturn
+                                        ? 'Pausado'
                                         : `Pausado hasta ${formatShortDate(pausedUntil, 'es')}`}
                                     </div>
                                     <div className="text-[11px] text-muted-foreground/80 truncate mt-0.5">
@@ -1071,6 +1077,15 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                       {s.lesson_type}
                                       {s.package_id ? ' · pkg' : ''}
                                     </div>
+                                    {pausedReturn && (
+                                      <span
+                                        className="mt-1 inline-flex items-center gap-1 rounded-md px-2 py-[3px] font-semibold"
+                                        style={{ background: 'rgba(240,192,64,0.15)', color: '#F0C040', border: '1px solid rgba(240,192,64,0.4)', fontSize: 11 }}
+                                      >
+                                        <CalendarOff className="h-3 w-3" />
+                                        {`Regresa ${fmtSkippedDate(pausedReturn)}`}
+                                      </span>
+                                    )}
                                   </div>
                                 );
                               }
