@@ -1079,10 +1079,10 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                     </div>
                                     {pausedReturn && (
                                       <span
-                                        className="mt-1 inline-flex items-center gap-1 rounded-md px-2 py-[3px] font-semibold"
-                                        style={{ background: 'rgba(240,192,64,0.15)', color: '#F0C040', border: '1px solid rgba(240,192,64,0.4)', fontSize: 11 }}
+                                        className="mt-1 inline-flex items-center gap-0.5 rounded px-1 py-[1px] font-semibold"
+                                        style={{ background: 'rgba(240,192,64,0.18)', color: '#F0C040', fontSize: 9 }}
                                       >
-                                        <CalendarOff className="h-3 w-3" />
+                                        <CalendarOff className="h-2.5 w-2.5" />
                                         {`Regresa ${fmtSkippedDate(pausedReturn)}`}
                                       </span>
                                     )}
@@ -1202,24 +1202,24 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                                 openSkipModal();
                                               }
                                             }}
-                                            className="inline-flex items-center gap-1 rounded-md px-2 py-[3px] font-semibold cursor-pointer"
-                                            style={{ background: 'rgba(240,192,64,0.15)', color: '#F0C040', border: '1px solid rgba(240,192,64,0.4)', fontSize: 11 }}
+                                            className="inline-flex items-center gap-0.5 rounded px-1 py-[1px] font-semibold cursor-pointer"
+                                            style={{ background: 'rgba(240,192,64,0.18)', color: '#F0C040', fontSize: 9 }}
                                             title={`${skippedLabel(upcomingSkipped)} · toca para ver o restaurar`}
                                           >
-                                            <CalendarOff className="h-3 w-3" />
+                                            <CalendarOff className="h-2.5 w-2.5" />
                                             {returnDate ? `Regresa ${fmtSkippedDate(returnDate)}` : skippedLabel(upcomingSkipped)}
                                           </span>
                                         )}
                                         {hasUpcomingMove && pendingMove && (
                                           <span
-                                            className="inline-flex items-center rounded-md px-2 py-[3px] font-semibold"
-                                            style={{ background: 'rgba(240,192,64,0.15)', color: '#F0C040', border: '1px solid rgba(240,192,64,0.4)', fontSize: 11 }}
+                                            className="inline-flex items-center rounded px-1 py-[1px] font-semibold"
+                                            style={{ background: 'rgba(240,192,64,0.18)', color: '#F0C040', fontSize: 9 }}
                                             title={pendingMoveLabel(pendingMove)}
                                           >
                                             Cambia {formatShortDate(pendingMove.effectiveDate, 'es')}
                                           </span>
                                         )}
-                                        <CadenceBadge weeks={s.interval_weeks} />
+                                        <CadenceBadge weeks={s.interval_weeks} compact />
                                       </div>
                                     );
                                   })()}
