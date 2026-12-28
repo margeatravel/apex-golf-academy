@@ -30,6 +30,10 @@ interface GlobalSearchProps {
 const plain = (value: string | null | undefined) =>
   (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+/** Address generated when the coach adds a student who has not signed up yet. */
+const isPlaceholderEmail = (email: string | null | undefined) =>
+  !email || /placeholder|@archived\.local$/i.test(email);
+
 /**
  * App-wide search. Renders a small magnifying-glass button that opens a
  * centered Command palette. Searches across students, lessons, packages
@@ -74,12 +78,31 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
     enabled: open && isStaff,
     staleTime: 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('id, full_name, email')
-        .order('full_name');
-      if (error) throw error;
-      return data || [];
+      const [profilesRes, rolesRes] = await Promise.all([
+        supabase.from('profiles').select('id, full_name, email, is_archived').order('full_name'),
+        supabase.from('user_roles').select('user_id'),
+      ]);
+      if (profilesRes.error) throw profilesRes.error;
+      if (rolesRes.error) throw rolesRes.error;
+      // Merging moves everything to the kept profile and removes the old one's
+      // role. A profile with neither a role nor any records is a leftover.
+      const withRole = new Set((rolesRes.data || []).map((r) => r.user_id));
+      const profiles = profilesRes.data || [];
+      const noRole = profiles.filter((p) => !withRole.has(p.id)).map((p) => p.id);
+      const withRecords = new Set<string>();
+      if (noRole.length > 0) {
+        const [l, k, v, m] = await Promise.all([
+          supabase.from('lessons').select('student_id').in('student_id', noRole),
+          supabase.from('class_packages').select('user_id').in('user_id', noRole),
+          supabase.from('videos').select('student_id').in('student_id', noRole),
+          supabase.from('student_media').select('student_id').in('student_id', noRole),
+        ]);
+        // Unknown (a failed check) counts as "has records": never hide by mistake.
+        if (l.error || k.error || v.error || m.error) noRole.forEach((id) => withRecords.add(id));
+        [...(l.data || []), ...(v.data || []), ...(m.data || [])].forEach((r) => r.student_id && withRecords.add(r.student_id));
+        (k.data || []).forEach((r) => withRecords.add(r.user_id));
+      }
+      return profiles.filter((p) => withRole.has(p.id) || withRecords.has(p.id));
     },
   });
 
@@ -89,10 +112,10 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
     const starts = (name: string) => (plain(name).startsWith(words[0]) ? 0 : 1);
     return studentIndex
       .filter((s) => {
-        const text = `${plain(s.full_name)} ${plain(s.email)}`;
+        const text = `${plain(s.full_name)} ${isPlaceholderEmail(s.email) ? '' : plain(s.email)}`;
         return words.every((word) => text.includes(word));
       })
-      .sort((a, b) => starts(a.full_name || '') - starts(b.full_name || ''))
+      .sort((a, b) => Number(!!a.is_archived) - Number(!!b.is_archived) || starts(a.full_name || '') - starts(b.full_name || ''))
       .slice(0, 8);
   }, [studentIndex, term, isStaff]);
 
@@ -268,9 +291,12 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
                   <User className="h-4 w-4 text-[#8FC7A0]" />
                   <div className="flex flex-col min-w-0">
                     <span className="truncate">{s.full_name || s.email || 'Unnamed'}</span>
-                    {s.full_name && s.email && (
-                      <span className="text-xs text-[#F5F0E8]/70 truncate">{s.email}</span>
-                    )}
+                    <span className="text-xs text-[#F5F0E8]/70 truncate">
+                      {[
+                        s.is_archived ? 'Archivado' : null,
+                        isPlaceholderEmail(s.email) ? 'Sin cuenta propia todavía' : s.full_name ? s.email : null,
+                      ].filter(Boolean).join(' · ')}
+                    </span>
                   </div>
                 </CommandItem>
               ))}

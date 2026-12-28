@@ -19,7 +19,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { SearchableStudentSelect } from '@/components/SearchableStudentSelect';
+import { SearchableStudentSelect, useStudentsList } from '@/components/SearchableStudentSelect';
 import { FamilyTargetSelect } from '@/components/family/FamilyTargetSelect';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
@@ -122,6 +122,7 @@ export function CoachFAB() {
 export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId }: { open: boolean; onOpenChange: (v: boolean) => void; preselectedStudentId?: string }) {
   const { user } = useAuth();
   const { t, language } = useLanguage();
+  const es = language === 'es';
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [files, setFiles] = useState<File[]>([]);
@@ -149,15 +150,16 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
     setTargetStudentId('');
   }, [selectedStudentId]);
 
-  const { data: lessons = [] } = useQuery({
+  const { data: lessons = [], isLoading: lessonsLoading, isError: lessonsError, refetch: refetchLessons } = useQuery({
     queryKey: ['fab-lessons', selectedStudentId],
     queryFn: async () => {
       // 1) Lessons owned by the selected student.
-      const { data: owned } = await supabase
+      const { data: owned, error: ownedError } = await supabase
         .from('lessons')
         .select('id, lesson_date, lesson_type')
         .eq('student_id', selectedStudentId)
         .order('lesson_date', { ascending: false })
+      if (ownedError) throw ownedError;
 
       // 2) Lessons attached to packages the student is a shared member of
       //    (e.g. Andrade / Benito on a shared "Obregón Hijos" package).
@@ -208,6 +210,13 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
     },
     enabled: !!selectedStudentId && open && videoType === 'lesson',
   });
+
+  // A student added by hand and later signed up can exist twice until merged.
+  const { data: allStudents = [] } = useStudentsList(open);
+  const sameName = (name?: string | null) =>
+    (name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+  const selectedName = sameName(allStudents.find((s) => s.id === selectedStudentId)?.full_name);
+  const hasTwin = !!selectedName && allStudents.some((s) => s.id !== selectedStudentId && sameName(s.full_name) === selectedName);
 
   const resetForm = () => {
     setFiles([]); setTitle(''); setVideoType('lesson'); setLessonId(''); setNotes(''); setVideoDate(undefined); setSelectedStudentId(preselectedStudentId || ''); setProgress(0);
@@ -387,9 +396,14 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
           {videoType === 'lesson' && selectedStudentId && !uploadingForFamily && (
             <div className="space-y-1.5">
               <Label className="text-[#F5F0E8]/70 text-sm">{t('admin.linkToLesson')}</Label>
-              <Select value={lessonId} onValueChange={setLessonId}>
+              <Select value={lessonId} onValueChange={setLessonId} disabled={lessons.length === 0}>
                 <SelectTrigger className={inputStyle}>
-                  <SelectValue placeholder={t('admin.selectLesson')} />
+                  <SelectValue placeholder={
+                    lessonsLoading ? (es ? 'Cargando clases…' : 'Loading lessons…')
+                      : lessonsError ? (es ? 'No se pudieron cargar las clases' : 'Could not load lessons')
+                      : lessons.length === 0 ? (es ? 'Este perfil no tiene clases' : 'This profile has no lessons')
+                      : t('admin.selectLesson')
+                  } />
                 </SelectTrigger>
                 <SelectContent className="bg-[rgba(8,14,11,0.95)] border-white/10 rounded-2xl">
                   {lessons.map((l: any) => (
@@ -401,6 +415,18 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
                   ))}
                 </SelectContent>
               </Select>
+              {lessonsError && (
+                <button type="button" onClick={() => refetchLessons()} className="text-xs font-semibold text-[#F0C040] underline">
+                  {es ? 'Intentar de nuevo' : 'Try again'}
+                </button>
+              )}
+              {!lessonsLoading && !lessonsError && lessons.length === 0 && hasTwin && (
+                <p className="text-xs leading-relaxed text-[#F0C040]">
+                  {es
+                    ? 'Hay otro perfil con este mismo nombre y sus clases pueden estar ahí. Elígelo arriba o une los dos con Merge.'
+                    : 'Another profile has this same name and may hold the lessons. Pick it above or merge both.'}
+                </p>
+              )}
             </div>
           )}
 
