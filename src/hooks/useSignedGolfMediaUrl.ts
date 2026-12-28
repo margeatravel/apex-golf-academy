@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { signGolfMediaUrl, extractGolfMediaPath } from '@/lib/golfMediaSign';
+import { signGolfMediaUrl, peekGolfMediaUrl, extractGolfMediaPath } from '@/lib/golfMediaSign';
 
 /**
  * Short-lived signed URL for an object in the `golf-media` bucket.
@@ -11,7 +11,7 @@ export function useSignedGolfMediaUrl(
 ): string | null {
   const [signed, setSigned] = useState<string | null>(() => {
     if (urlOrPath && extractGolfMediaPath(urlOrPath) === null) return urlOrPath;
-    return null;
+    return peekGolfMediaUrl(urlOrPath, expiresInSeconds);
   });
 
   useEffect(() => {
@@ -27,7 +27,7 @@ export function useSignedGolfMediaUrl(
       return;
     }
 
-    setSigned(null);
+    setSigned(peekGolfMediaUrl(urlOrPath, expiresInSeconds));
     signGolfMediaUrl(urlOrPath, expiresInSeconds).then((url) => {
       if (!cancelled) setSigned(url);
     });

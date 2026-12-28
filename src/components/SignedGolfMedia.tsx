@@ -10,7 +10,7 @@ type ImgProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
 export function SignedGolfMediaImg({ src, fallbackSrc, ...rest }: ImgProps) {
   const signed = useSignedGolfMediaUrl(src);
   if (!signed && !fallbackSrc) return null;
-  return <img src={signed ?? fallbackSrc} {...rest} />;
+  return <img loading="lazy" decoding="async" src={signed ?? fallbackSrc} {...rest} />;
 }
 
 type VideoProps = Omit<VideoHTMLAttributes<HTMLVideoElement>, 'src' | 'poster'> & {

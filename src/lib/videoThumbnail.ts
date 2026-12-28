@@ -142,3 +142,39 @@ export async function generateVideoThumbnail(
     }
   });
 }
+
+/** Draws an image or video frame at preview size (max 640px) as a JPEG. */
+export function drawThumbnail(source: CanvasImageSource, width: number, height: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      const scale = Math.min(1, 640 / Math.max(width, height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx || !canvas.width || !canvas.height) { resolve(null); return; }
+      ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => resolve(blob && blob.size > 0 ? blob : null), 'image/jpeg', 0.85);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** Preview for any uploaded file: a video frame or a small copy of a photo. */
+export async function generateMediaThumbnail(file: File): Promise<Blob | null> {
+  if (file.type.startsWith('video/')) return generateVideoThumbnail(file, 1.0);
+  if (!file.type.startsWith('image/')) return null;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement | null>((resolve) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => resolve(null);
+      el.src = url;
+    });
+    return img ? await drawThumbnail(img, img.naturalWidth, img.naturalHeight) : null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

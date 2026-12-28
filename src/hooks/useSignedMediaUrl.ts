@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { signLessonVideoUrl, extractLessonVideoPath } from '@/lib/lessonVideoSign';
-import { signGolfMediaUrl, extractGolfMediaPath } from '@/lib/golfMediaSign';
+import { signLessonVideoUrl, peekLessonVideoUrl, extractLessonVideoPath } from '@/lib/lessonVideoSign';
+import { signGolfMediaUrl, peekGolfMediaUrl, extractGolfMediaPath } from '@/lib/golfMediaSign';
 
 /**
  * Signs a URL stored in either the `lesson-videos` or `golf-media` private
@@ -13,8 +13,8 @@ export function useSignedMediaUrl(
 ): string | null {
   const [signed, setSigned] = useState<string | null>(() => {
     if (!urlOrPath) return null;
-    if (extractLessonVideoPath(urlOrPath)) return null;
-    if (extractGolfMediaPath(urlOrPath)) return null;
+    if (extractLessonVideoPath(urlOrPath)) return peekLessonVideoUrl(urlOrPath, expiresInSeconds);
+    if (extractGolfMediaPath(urlOrPath)) return peekGolfMediaUrl(urlOrPath, expiresInSeconds);
     return urlOrPath;
   });
 
@@ -23,12 +23,12 @@ export function useSignedMediaUrl(
     if (!urlOrPath) { setSigned(null); return; }
 
     if (extractLessonVideoPath(urlOrPath)) {
-      setSigned(null);
+      setSigned(peekLessonVideoUrl(urlOrPath, expiresInSeconds));
       signLessonVideoUrl(urlOrPath, expiresInSeconds).then((u) => { if (!cancelled) setSigned(u); });
       return () => { cancelled = true; };
     }
     if (extractGolfMediaPath(urlOrPath)) {
-      setSigned(null);
+      setSigned(peekGolfMediaUrl(urlOrPath, expiresInSeconds));
       signGolfMediaUrl(urlOrPath, expiresInSeconds).then((u) => { if (!cancelled) setSigned(u); });
       return () => { cancelled = true; };
     }

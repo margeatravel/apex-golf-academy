@@ -349,7 +349,7 @@ export default function StudentVideos() {
             </div>
           </>
         ) : (
-          <img src={signedFile ?? video.file_url} alt={video.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+          <img loading="lazy" decoding="async" src={(video.thumbnail_url ? signedThumb : signedFile) ?? undefined} alt={video.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
         )}
       </div>
       <div className="p-4 space-y-2">

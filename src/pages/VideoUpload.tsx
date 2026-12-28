@@ -19,7 +19,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { useFileValidation } from '@/hooks/useFileValidation';
-import { generateVideoThumbnail } from '@/lib/videoThumbnail';
+import { generateMediaThumbnail } from '@/lib/videoThumbnail';
 import { getMonthlyQuota, getUsedThisMonth, type HighlightPlan } from '@/lib/highlightsQuota';
 import { Lock } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -208,11 +208,11 @@ export default function VideoUpload() {
         .from('golf-media')
         .getPublicUrl(fileName);
 
-      // Generate and upload thumbnail for videos
+      // Generate and upload thumbnail
       let thumbnailUrl: string | null = null;
-      if (isVideo) {
-        console.log('[Upload] Generating thumbnail for video...');
-        const thumbnailBlob = await generateVideoThumbnail(file, 1.0);
+      {
+        console.log('[Upload] Generating thumbnail...');
+        const thumbnailBlob = await generateMediaThumbnail(file);
         
         if (thumbnailBlob) {
           console.log('[Upload] Thumbnail generated, uploading...');

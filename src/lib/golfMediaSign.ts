@@ -1,4 +1,4 @@
-import { supabase } from '@/integrations/supabase/client';
+import { createBatchSigner } from '@/lib/signBatch';
 
 /**
  * Extract a storage path within the `golf-media` bucket from:
@@ -25,8 +25,13 @@ export function extractGolfMediaPath(urlOrPath: string | null | undefined): stri
   }
 }
 
-type CacheEntry = { url: string; expiresAt: number };
-const cache = new Map<string, CacheEntry>();
+const signer = createBatchSigner('golf-media');
+
+/** The signed URL if it is already known, without waiting. */
+export function peekGolfMediaUrl(urlOrPath: string | null | undefined, expiresInSeconds = 3600): string | null {
+  const path = extractGolfMediaPath(urlOrPath);
+  return path ? signer.peek(path, expiresInSeconds) : null;
+}
 
 /**
  * Returns a signed URL for an object in the `golf-media` bucket. Memoised.
@@ -39,25 +44,5 @@ export async function signGolfMediaUrl(
   const path = extractGolfMediaPath(urlOrPath);
   if (!path) return null;
 
-  const key = `${path}|${expiresInSeconds}`;
-  const cached = cache.get(key);
-  const now = Date.now();
-  if (cached && cached.expiresAt > now + 5_000) {
-    return cached.url;
-  }
-
-  const { data, error } = await supabase
-    .storage
-    .from('golf-media')
-    .createSignedUrl(path, expiresInSeconds);
-
-  if (error || !data?.signedUrl) {
-    return null;
-  }
-
-  cache.set(key, {
-    url: data.signedUrl,
-    expiresAt: now + Math.max(60_000, (expiresInSeconds - 60) * 1000),
-  });
-  return data.signedUrl;
+  return signer.sign(path, expiresInSeconds);
 }

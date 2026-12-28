@@ -18,7 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { SocialFooter } from '@/components/SocialFooter';
 import { useFileValidation } from '@/hooks/useFileValidation';
-import { generateVideoThumbnail } from '@/lib/videoThumbnail';
+import { generateMediaThumbnail } from '@/lib/videoThumbnail';
 import { SearchableStudentSelect } from '@/components/SearchableStudentSelect';
 import { FamilyTargetSelect } from '@/components/family/FamilyTargetSelect';
 import { lessonClassNumberLabel } from '@/lib/lessonClassNumber';
@@ -217,11 +217,11 @@ export default function AdminUploadVideo() {
           .from('golf-media')
           .getPublicUrl(fileName);
 
-        // Thumbnail for videos
+        // Thumbnail
         let thumbnailUrl: string | null = null;
-        if (isVideo) {
+        {
           try {
-            const thumbnailBlob = await generateVideoThumbnail(f, 1.0);
+            const thumbnailBlob = await generateMediaThumbnail(f);
             if (thumbnailBlob) {
               const thumbnailPath = `${uploadTargetId}/thumbs/${Date.now()}-${i}-thumb.jpg`;
               const { error: thumbErr } = await supabase.storage

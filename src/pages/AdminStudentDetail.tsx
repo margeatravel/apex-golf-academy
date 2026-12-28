@@ -4,6 +4,7 @@ import { LanguageToggle } from '@/components/LanguageToggle';
 import { fmtMXN } from '@/lib/formatCurrency';
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { CoachVideoUploadSheet } from '@/components/CoachFAB';
+import { PhotoThumb } from '@/components/PhotoThumb';
 import { SignedMediaImg as SignedLessonImg, SignedMediaVideo as SignedLessonVideo } from '@/components/SignedMedia';
 import { DrillsLinksList } from '@/components/DrillsLinksList';
 import { AddHighlightModal } from '@/components/AddHighlightModal';
@@ -3914,18 +3915,22 @@ export default function AdminStudentDetail() {
                     {/* Thumbnail / content */}
                     {video.file_type === 'video' || video._source === 'videos' ? (
                       <>
-                        {video.thumbnail_url ? (
+                        {video.file_type === 'image' ? (
+                          <PhotoThumb photo={video} className="w-full h-full object-cover" />
+                        ) : video.thumbnail_url ? (
                           <SignedLessonImg src={video.thumbnail_url} alt={video.title} className="w-full h-full object-cover" />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center">
                             <Video className="h-10 w-10 text-muted-foreground" />
                           </div>
                         )}
+                        {video.file_type !== 'image' && (
                         <div className="absolute inset-0 flex items-center justify-center">
                           <div className="h-11 w-11 rounded-full bg-white/15 backdrop-blur-sm flex items-center justify-center">
                             <Play className="h-5 w-5 text-ivory ml-0.5" fill="currentColor" />
                           </div>
                         </div>
+                        )}
                       </>
                     ) : (
                       <SignedLessonImg src={video.file_url} alt={video.title} className="w-full h-full object-cover" />
@@ -3993,18 +3998,22 @@ export default function AdminStudentDetail() {
 
                       {video.file_type === 'video' || video._source === 'videos' ? (
                         <>
-                          {video.thumbnail_url ? (
+                          {video.file_type === 'image' ? (
+                            <PhotoThumb photo={video} className="w-full h-full object-cover" />
+                          ) : video.thumbnail_url ? (
                             <SignedLessonImg src={video.thumbnail_url} alt={video.title} className="w-full h-full object-cover" />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center">
                               <Video className="h-10 w-10 text-muted-foreground" />
                             </div>
                           )}
+                          {video.file_type !== 'image' && (
                           <div className="absolute inset-0 flex items-center justify-center">
                             <div className="h-11 w-11 rounded-full bg-white/15 backdrop-blur-sm flex items-center justify-center">
                               <Play className="h-5 w-5 text-ivory ml-0.5" fill="currentColor" />
                             </div>
                           </div>
+                          )}
                         </>
                       ) : (
                         <SignedLessonImg src={video.file_url} alt={video.title} className="w-full h-full object-cover" />

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { signLessonVideoUrl, extractLessonVideoPath } from '@/lib/lessonVideoSign';
+import { signLessonVideoUrl, peekLessonVideoUrl, extractLessonVideoPath } from '@/lib/lessonVideoSign';
 
 /**
  * Returns a short-lived signed URL for an object in the `lesson-videos` bucket.
@@ -19,7 +19,7 @@ export function useSignedLessonVideoUrl(
   const [signed, setSigned] = useState<string | null>(() => {
     // If the input isn't from lesson-videos, pass it through immediately.
     if (urlOrPath && extractLessonVideoPath(urlOrPath) === null) return urlOrPath;
-    return null;
+    return peekLessonVideoUrl(urlOrPath, expiresInSeconds);
   });
 
   useEffect(() => {
@@ -36,7 +36,7 @@ export function useSignedLessonVideoUrl(
       return;
     }
 
-    setSigned(null);
+    setSigned(peekLessonVideoUrl(urlOrPath, expiresInSeconds));
     signLessonVideoUrl(urlOrPath, expiresInSeconds).then((url) => {
       if (!cancelled) setSigned(url);
     });

@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 import { Progress } from '@/components/ui/progress';
-import { generateVideoThumbnail } from '@/lib/videoThumbnail';
+import { generateMediaThumbnail } from '@/lib/videoThumbnail';
 import { LogRoundModal } from '@/components/LogRoundModal';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -347,14 +347,14 @@ export function VideoUploadFAB() {
           .getPublicUrl(fileName);
 
         let thumbnailUrl: string | null = null;
-        if (isVideo) {
+        {
           try {
-            const thumbnailBlob = await generateVideoThumbnail(file, 1.0);
+            const thumbnailBlob = await generateMediaThumbnail(file);
             if (thumbnailBlob) {
               const thumbPath = `${profile.id}/thumbs/${Date.now()}-${Math.random().toString(36).slice(2)}-thumb.jpg`;
               const { error: thumbErr } = await supabase.storage
                 .from('lesson-videos')
-                .upload(thumbPath, thumbnailBlob, { contentType: 'image/jpeg' });
+                .upload(thumbPath, thumbnailBlob, { contentType: 'image/jpeg', cacheControl: '31536000' });
               if (!thumbErr) {
                 const { data: thumbUrl } = supabase.storage
                   .from('lesson-videos')
@@ -460,14 +460,14 @@ export function VideoUploadFAB() {
       const { data: urlData } = supabase.storage.from('lesson-videos').getPublicUrl(fileName);
 
       let thumbnailUrl: string | null = null;
-      if (isVideo) {
+      {
         try {
-          const thumbnailBlob = await generateVideoThumbnail(analysisFile, 1.0);
+          const thumbnailBlob = await generateMediaThumbnail(analysisFile);
           if (thumbnailBlob) {
             const thumbPath = `${profile.id}/thumbs/${Date.now()}-thumb.jpg`;
             const { error: thumbErr } = await supabase.storage
               .from('lesson-videos')
-              .upload(thumbPath, thumbnailBlob, { contentType: 'image/jpeg' });
+              .upload(thumbPath, thumbnailBlob, { contentType: 'image/jpeg', cacheControl: '31536000' });
             if (!thumbErr) {
               const { data: thumbUrl } = supabase.storage.from('lesson-videos').getPublicUrl(thumbPath);
               thumbnailUrl = thumbUrl.publicUrl;

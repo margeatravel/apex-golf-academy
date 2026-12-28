@@ -13,7 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 import { Progress } from '@/components/ui/progress';
-import { generateVideoThumbnail } from '@/lib/videoThumbnail';
+import { generateMediaThumbnail } from '@/lib/videoThumbnail';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -239,12 +239,12 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
 
         const { data: urlData } = supabase.storage.from('lesson-videos').getPublicUrl(fileName);
         let thumbnailUrl: string | null = null;
-        if (isVideo) {
+        {
           try {
-            const blob = await generateVideoThumbnail(file, 1.0);
+            const blob = await generateMediaThumbnail(file);
             if (blob) {
               const tp = `${uploadTargetId}/thumbs/${Date.now()}-${Math.random().toString(36).slice(2)}-thumb.jpg`;
-              const { error: te } = await supabase.storage.from('lesson-videos').upload(tp, blob, { contentType: 'image/jpeg' });
+              const { error: te } = await supabase.storage.from('lesson-videos').upload(tp, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
               if (!te) { const { data: tu } = supabase.storage.from('lesson-videos').getPublicUrl(tp); thumbnailUrl = tu.publicUrl; }
             }
           } catch {}
