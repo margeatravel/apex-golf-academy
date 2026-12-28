@@ -789,7 +789,7 @@ export default function AdminDashboard() {
     }
   };
 
-  const { data: students = [], refetch: refetchStudents } = useQuery({
+  const { data: students = [], refetch: refetchStudents, isFetched: studentsFetched } = useQuery({
     queryKey: ['all-students', isDemoModeActive() ? 'demo' : 'live', isAdmin ? 'all' : `coach:${effectiveCoachId ?? 'none'}`],
     queryFn: async () => {
       if (isDemoModeActive()) return demoStudents as any[];
@@ -904,78 +904,72 @@ export default function AdminDashboard() {
       const monthEnd = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).toISOString().split('T')[0];
       const todayStr = new Date().toISOString().split('T')[0];
 
-      const { count: totalLessons } = await supabase.from('lessons').select('*', { count: 'exact', head: true }).in('status', ['completed', 'no_show']);
-
-      // Completed this month
-      const { count: completedThisMonth } = await supabase.from('lessons').select('*', { count: 'exact', head: true })
-        .in('status', ['completed', 'no_show'])
-        .gte('lesson_date', monthStart)
-        .lte('lesson_date', monthEnd);
-
-      // Scheduled this month (status=scheduled, today→end of month)
-      const { count: scheduledThisMonth } = await supabase.from('lessons').select('*', { count: 'exact', head: true })
-        .eq('status', 'scheduled')
-        .gte('lesson_date', todayStr)
-        .lte('lesson_date', monthEnd);
-
       // Pull the SAME raw datasets the /admin/revenue page uses so the
       // dashboard MTD always matches the Revenue page exactly.
-      const [{ data: lessonRevData }, { data: pkgPayData }, { data: manualPayData }, { data: stripePayData }] =
-        await Promise.all([
-          supabase
-            .from('lessons')
-            .select('lesson_date, revenue, status, package_id, imported, payment_method, student_id')
-            .gt('revenue', 0),
-          supabase.from('package_payments').select('amount, payment_date'),
-          supabase.from('payments').select('amount, payment_date, student_id'),
-          supabase
-            .from('stripe_payments')
-            .select(
-              'amount, paid_at, created_at, reporting_category, status, refund_amount, is_archived, is_golf_revenue, classification, classification_confidence, admin_override, product_name, purchase_type, student_name, student_matched, student_id',
-            ),
-        ]);
+      const activeSubsQuery = supabase.from('subscriptions').select('*', { count: 'exact', head: true }).eq('is_active', true);
+      const studentIds = students.map((s: any) => s.id);
+      // All of these are independent, so they load together.
+      const [
+        { count: totalLessons },
+        { count: completedThisMonth },
+        { count: scheduledThisMonth },
+        { data: lessonRevData },
+        { data: pkgPayData },
+        { data: manualPayData },
+        { data: stripePayData },
+        { count: activeSubscribers },
+        { count: recurringSlots },
+        { data: recurringStudentRows },
+        { count: proZoneMediaCount },
+        { count: pendingAnalysisCount },
+        { count: upcomingLessonsCount },
+      ] = await Promise.all([
+        supabase.from('lessons').select('*', { count: 'exact', head: true }).in('status', ['completed', 'no_show']),
+        // Completed this month
+        supabase.from('lessons').select('*', { count: 'exact', head: true })
+          .in('status', ['completed', 'no_show'])
+          .gte('lesson_date', monthStart)
+          .lte('lesson_date', monthEnd),
+        // Scheduled this month (status=scheduled, today→end of month)
+        supabase.from('lessons').select('*', { count: 'exact', head: true })
+          .eq('status', 'scheduled')
+          .gte('lesson_date', todayStr)
+          .lte('lesson_date', monthEnd),
+        supabase
+          .from('lessons')
+          .select('lesson_date, revenue, status, package_id, imported, payment_method, student_id')
+          .gt('revenue', 0),
+        supabase.from('package_payments').select('amount, payment_date'),
+        supabase.from('payments').select('amount, payment_date, student_id'),
+        supabase
+          .from('stripe_payments')
+          .select(
+            'amount, paid_at, created_at, reporting_category, status, refund_amount, is_archived, is_golf_revenue, classification, classification_confidence, admin_override, product_name, purchase_type, student_name, student_matched, student_id',
+          ),
+        isAdmin
+          ? activeSubsQuery
+          : studentIds.length
+            ? activeSubsQuery.in('student_id', studentIds)
+            : Promise.resolve({ count: 0 }),
+        supabase.from('recurring_lesson_slots').select('*', { count: 'exact', head: true }).eq('is_active', true),
+        // Rediseño Home Coach (27 nov 2026): alumnos distintos con al menos
+        // un slot recurrente activo (no el número de slots).
+        supabase.from('recurring_lesson_slots').select('student_id').eq('is_active', true),
+        supabase.from('pro_zone_media').select('*', { count: 'exact', head: true }).eq('is_active', true),
+        // Pending swing analysis requests (not yet delivered)
+        supabase.from('analysis_requests').select('*', { count: 'exact', head: true }).neq('delivery_status', 'delivered'),
+        // Upcoming scheduled lessons (today onward)
+        supabase.from('lessons').select('*', { count: 'exact', head: true })
+          .eq('status', 'scheduled')
+          .gte('lesson_date', todayStr),
+      ]);
+      const studentsWithRecurring = new Set((recurringStudentRows || []).map((r: any) => r.student_id)).size;
       const monthlyRevenue = computeMtdRevenue({
         lessons: (lessonRevData || []) as any,
         packagePayments: (pkgPayData || []) as any,
         manualPayments: (manualPayData || []) as any,
         stripePayments: stripePayData || [],
       });
-
-      let activeSubscribers: number | null = 0;
-      if (isAdmin) {
-        ({ count: activeSubscribers } = await supabase.from('subscriptions').select('*', { count: 'exact', head: true }).eq('is_active', true));
-      } else {
-        const ids = students.map((s: any) => s.id);
-        if (ids.length) ({ count: activeSubscribers } = await supabase.from('subscriptions').select('*', { count: 'exact', head: true }).eq('is_active', true).in('student_id', ids));
-      }
-
-      const { count: recurringSlots } = await supabase.from('recurring_lesson_slots').select('*', { count: 'exact', head: true }).eq('is_active', true);
-
-      // Rediseño Home Coach (27 nov 2026): alumnos distintos con al menos
-      // un slot recurrente activo (no el número de slots).
-      const { data: recurringStudentRows } = await supabase
-        .from('recurring_lesson_slots')
-        .select('student_id')
-        .eq('is_active', true);
-      const studentsWithRecurring = new Set((recurringStudentRows || []).map((r: any) => r.student_id)).size;
-
-      const { count: proZoneMediaCount } = await supabase
-        .from('pro_zone_media')
-        .select('*', { count: 'exact', head: true })
-        .eq('is_active', true);
-
-      // Pending swing analysis requests (not yet delivered)
-      const { count: pendingAnalysisCount } = await supabase
-        .from('analysis_requests')
-        .select('*', { count: 'exact', head: true })
-        .neq('delivery_status', 'delivered');
-
-      // Upcoming scheduled lessons (today onward)
-      const { count: upcomingLessonsCount } = await supabase
-        .from('lessons')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'scheduled')
-        .gte('lesson_date', todayStr);
 
       return {
         totalLessons: totalLessons || 0,
@@ -994,7 +988,8 @@ export default function AdminDashboard() {
         upcomingLessonsCount: upcomingLessonsCount || 0,
       };
     },
-    enabled: isAdmin || students.length >= 0,
+    // Once the student list is in; before that every number was computed twice.
+    enabled: studentsFetched,
   });
 
   /* DISEÑO ANTERIOR — conservado por si Santiago quiere regresar (rediseño Home Coach, 27 nov 2026).

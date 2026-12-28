@@ -78,8 +78,51 @@ export function useCalendarWeek(weekDates: Date[]) {
         .select('id, student_id, weekday, start_time, duration_minutes, lesson_type, notes, is_active, package_id, starts_on, paused_until, ends_on, interval_weeks, interval_anchor, created_at')
         .eq('is_active', true);
       if (coachId) recurringQuery.eq('coach_id', coachId);
-      const { data: recurring = [], error: recurringError } = await recurringQuery;
+
+      // ── unclaimed open priority spots (weekly recurring openings)
+      const openQuery = supabase
+        .from('fixed_schedule_slots')
+        .select('id, day_of_week, start_time, duration_minutes, lesson_type, notes, is_available, student_id, specific_date')
+        .is('student_id', null)
+        .eq('is_available', true);
+      if (coachId) openQuery.eq('coach_id', coachId);
+
+      // ── concrete lessons in range (any student)
+      const lessonsQuery = supabase
+        .from('lessons')
+        .select('id, student_id, lesson_date, lesson_time, duration_minutes, lesson_type, status, revenue, recurring_slot_id, skipped, skip_keep_closed, invitee_name, package_id')
+        .gte('lesson_date', startDate)
+        .lte('lesson_date', endDate);
+      if (coachId) lessonsQuery.eq('coach_id', coachId);
+
+      // ── blocks in range
+      const blocksQuery = supabase
+        .from('coach_availability_blocks')
+        .select('id, block_date, start_time, end_time, reason')
+        .gte('block_date', startDate)
+        .lte('block_date', endDate);
+      if (coachId) blocksQuery.eq('coach_id', coachId);
+
+      // Independent sources load together, not one after another.
+      const [
+        { data: recurring = [], error: recurringError },
+        { data: openSpots = [], error: openError },
+        { data: lessons = [], error: lessonsError },
+        { data: blocks = [], error: blocksError },
+        closedTimes,
+        afterPackage,
+      ] = await Promise.all([
+        recurringQuery,
+        openQuery,
+        lessonsQuery,
+        blocksQuery,
+        fetchClosedOpenTimes(startDate, endDate, coachId),
+        safeAfterPackageStates({ coachId }),
+      ]);
       throwIfError(recurringError, 'recurring slots');
+      throwIfError(openError, 'open spots');
+      throwIfError(lessonsError, 'lessons');
+      throwIfError(blocksError, 'availability blocks');
       // Oldest slot first: at the same weekday/time, the older slot's tile
       // renders first, so a newer interleaved slot never covers it and its
       // off-cadence weeks stay open instead of duplicating the tile.
@@ -89,41 +132,43 @@ export function useCalendarWeek(weekDates: Date[]) {
           String(a.id).localeCompare(String(b.id)),
       );
 
-      // ── per-package projection budget (stops projecting once package runs out)
-      let allowedProjections: Set<string> | null = null;
-      try {
-        allowedProjections = await buildProjectionBudget((recurring || []) as any);
-      } catch (e) {
-        // Budget unknown: render package slots as fixed, never as open.
-        console.warn('Calendar projection budget failed:', e);
-      }
+      const studentIds = Array.from(
+        new Set(
+          [
+            ...(recurring || []).map((r: any) => r.student_id),
+            ...(lessons || []).map((l: any) => l.student_id),
+          ].filter(Boolean),
+        ),
+      ) as string[];
+      const pkgIds = Array.from(
+        new Set(
+          [
+            ...(recurring || []).map((r: any) => r.package_id),
+            ...(lessons || []).map((l: any) => l.package_id),
+          ].filter(Boolean) as string[],
+        ),
+      );
 
-      const afterPackage = await safeAfterPackageStates({ coachId });
-
-      // ── unclaimed open priority spots (weekly recurring openings)
-      const openQuery = supabase
-        .from('fixed_schedule_slots')
-        .select('id, day_of_week, start_time, duration_minutes, lesson_type, notes, is_available, student_id, specific_date')
-        .is('student_id', null)
-        .eq('is_available', true);
-      if (coachId) openQuery.eq('coach_id', coachId);
-      const { data: openSpots = [], error: openError } = await openQuery;
-      throwIfError(openError, 'open spots');
-      const closedTimes = await fetchClosedOpenTimes(startDate, endDate, coachId);
-
-      // ── concrete lessons in range (any student)
-      const lessonsQuery = supabase
-        .from('lessons')
-        .select('id, student_id, lesson_date, lesson_time, duration_minutes, lesson_type, status, revenue, recurring_slot_id, skipped, skip_keep_closed, invitee_name, package_id')
-        .gte('lesson_date', startDate)
-        .lte('lesson_date', endDate);
-      if (coachId) lessonsQuery.eq('coach_id', coachId);
-      const { data: lessons = [], error: lessonsError } = await lessonsQuery;
-      throwIfError(lessonsError, 'lessons');
-      let movedKeys = new Set<string>();
-      try {
-        movedKeys = await fetchMovedOccurrenceKeys((recurring || []) as any, startDate, endDate, coachId);
-      } catch (e) { console.warn('Calendar moved-occurrences failed:', e); }
+      // Second round: everything that depends on the slots and lessons above,
+      // started together. Each one is awaited where it is used below.
+      const settle = <T,>(promise: Promise<T>, what: string): Promise<T | null> =>
+        promise.catch((e) => { console.warn(`Calendar ${what} failed:`, e); return null; });
+      // Budget unknown (null): render package slots as fixed, never as open.
+      const budgetPromise = settle(buildProjectionBudget((recurring || []) as any), 'projection budget');
+      const movedPromise = settle(
+        fetchMovedOccurrenceKeys((recurring || []) as any, startDate, endDate, coachId), 'moved-occurrences');
+      const tiersPromise = settle(resolveStudentTiers(studentIds), 'student tiers');
+      const linkablePromise = settle(
+        fetchLinkablePackagesByStudent(studentIds, { includePackageIds: pkgIds }), 'linkable packages');
+      const profilesPromise = Promise.resolve(studentIds.length
+        ? supabase.from('profiles').select('id, full_name, email').in('id', studentIds)
+        : { data: [] as any[], error: null });
+      const packagesPromise = pkgIds.length
+        ? Promise.all([
+            supabase.from('class_packages').select('id, user_id').in('id', pkgIds),
+            supabase.from('package_members').select('package_id, student_id').in('package_id', pkgIds),
+          ])
+        : null;
 
       // ── weekly attendance confirmations for this week's lessons
       // (lesson_confirmations: one row per attendee per lesson).
@@ -166,42 +211,18 @@ export function useCalendarWeek(weekDates: Date[]) {
         }
       }
 
-      // ── blocks in range
-      const blocksQuery = supabase
-        .from('coach_availability_blocks')
-        .select('id, block_date, start_time, end_time, reason')
-        .gte('block_date', startDate)
-        .lte('block_date', endDate);
-      if (coachId) blocksQuery.eq('coach_id', coachId);
-      const { data: blocks = [], error: blocksError } = await blocksQuery;
-      throwIfError(blocksError, 'availability blocks');
-
       // ── paid tier (Stripe subs + manual plan overrides on profile)
-      const tierStudentIds = [
-        ...(recurring || []).map((r: any) => r.student_id),
-        ...(lessons || []).map((l: any) => l.student_id),
-      ].filter(Boolean) as string[];
-      let hasPaidSub = (_sid: string | null | undefined) => false;
-      let tierOf = (_sid: string | null | undefined): any => null;
-      try {
-        ({ hasPaidSub, tierOf } = await resolveStudentTiers(tierStudentIds));
-      } catch (e) { console.warn('Calendar student tiers failed:', e); }
+      const tiers = await tiersPromise;
+      const hasPaidSub = (sid: string | null | undefined) => tiers?.hasPaidSub(sid) ?? false;
+      const tierOf = (sid: string | null | undefined): any => tiers?.tierOf(sid) ?? null;
+
+      const allowedProjections: Set<string> | null = await budgetPromise;
+      const movedKeys = (await movedPromise) ?? new Set<string>();
 
       // ── student profiles (for names)
-      const studentIds = Array.from(
-        new Set(
-          [
-            ...(recurring || []).map((r: any) => r.student_id),
-            ...(lessons || []).map((l: any) => l.student_id),
-          ].filter(Boolean),
-        ),
-      );
       const profileById = new Map<string, any>();
-      if (studentIds.length) {
-        const { data: profiles = [], error: profilesError } = await supabase
-          .from('profiles')
-          .select('id, full_name, email')
-          .in('id', studentIds);
+      {
+        const { data: profiles = [], error: profilesError } = await profilesPromise;
         warnIfError(profilesError, 'student profiles');
         (profiles || []).forEach((p: any) => profileById.set(p.id, p));
       }
@@ -213,23 +234,12 @@ export function useCalendarWeek(weekDates: Date[]) {
       };
 
       // ── package sharing: build pkgId → { ownerId, memberIds[] }
-      const pkgIds = Array.from(
-        new Set(
-          [
-            ...(recurring || []).map((r: any) => r.package_id),
-            ...(lessons || []).map((l: any) => l.package_id),
-          ].filter(Boolean) as string[],
-        ),
-      );
       const pkgInfo = new Map<string, { ownerId: string | null; memberIds: string[] }>();
-      if (pkgIds.length) {
+      if (packagesPromise) {
         const [
           { data: pkgs = [], error: pkgsError },
           { data: members = [], error: membersError },
-        ] = await Promise.all([
-          supabase.from('class_packages').select('id, user_id').in('id', pkgIds),
-          supabase.from('package_members').select('package_id, student_id').in('package_id', pkgIds),
-        ]);
+        ] = await packagesPromise;
         warnIfError(pkgsError, 'packages');
         warnIfError(membersError, 'package members');
         (pkgs || []).forEach((p: any) =>
@@ -261,12 +271,7 @@ export function useCalendarWeek(weekDates: Date[]) {
 
       // ── package remaining per student (same source of truth as
       // "Administrar clases": computePackageCounts via fetchLinkablePackagesByStudent)
-      let linkableByStudent: Awaited<ReturnType<typeof fetchLinkablePackagesByStudent>> = {};
-      try {
-        linkableByStudent = await fetchLinkablePackagesByStudent(studentIds, {
-          includePackageIds: pkgIds,
-        });
-      } catch (e) { console.warn('Calendar linkable packages failed:', e); }
+      const linkableByStudent = (await linkablePromise) ?? {};
       const remainingOf = (
         sid: string | null | undefined,
         pkgId?: string | null,

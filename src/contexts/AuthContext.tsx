@@ -474,16 +474,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const fetchProfile = async (userId: string) => {
     setIsRefreshingProfile(true);
     try {
-      const { data: profileData, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
-
-      const { data: roleData, error: roleError } = await supabase
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', userId);
+      // Independent reads, loaded together so the first page appears sooner.
+      const [
+        { data: profileData },
+        { data: roleData, error: roleError },
+        { data: permsData, error: permsError },
+      ] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', userId).single(),
+        supabase.from('user_roles').select('role').eq('user_id', userId),
+        // Staff permissions (granular admin scopes like 'pro_zone')
+        supabase.from('staff_permissions').select('scope, granted_by').eq('user_id', userId),
+      ]);
 
       if (profileData) setProfile(profileData as unknown as Profile);
       // IMPORTANT: only update role/permissions when the fetch *succeeds*.
@@ -507,18 +508,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // Fetch staff permissions (granular admin scopes like 'pro_zone')
-      try {
-        const { data: permsData, error: permsError } = await supabase
-          .from('staff_permissions')
-          .select('scope, granted_by')
-          .eq('user_id', userId);
-        if (!permsError) {
-          setPermissions((permsData ?? []).map((p: { scope: string }) => p.scope));
-          setStaffCoachIds(Object.fromEntries((permsData ?? []).filter(p => p.granted_by).map(p => [p.scope, p.granted_by as string])));
-        }
-      } catch {
-        // Keep previous permissions on transient failure
+      // Keep previous permissions on transient failure
+      if (!permsError) {
+        setPermissions((permsData ?? []).map((p: { scope: string }) => p.scope));
+        setStaffCoachIds(Object.fromEntries((permsData ?? []).filter(p => p.granted_by).map(p => [p.scope, p.granted_by as string])));
       }
 
       // Dual-role detection, always read fresh from the DB (never cached
