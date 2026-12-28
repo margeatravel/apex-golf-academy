@@ -214,8 +214,8 @@ export function MyRecurringSchedulePanel({
   const ownerLabel = (slot: FamilySchedule) => {
     if (!slot.ownerName) return t('ui.studentLessons.sharedPackageTag');
     return slot.source === 'family'
-      ? t('rcFamilySlot').replace('{name}', slot.ownerName)
-      : t('rcSharedSlot').replace('{name}', slot.ownerName);
+      ? t('misc.rcFamilySlot').replace('{name}', slot.ownerName)
+      : t('misc.rcSharedSlot').replace('{name}', slot.ownerName);
   };
 
   const scheduleCount = distinctScheduleCount(
@@ -305,8 +305,8 @@ export function MyRecurringSchedulePanel({
   const submitRequest = async () => {
     if (!pickFor || !selectedTargetId || !studentId) return;
     if (isDemoModeActive()) {
-      toast.error(t('rcDemoBlockedTitle'), {
-        description: t('rcDemoBlockedDesc'),
+      toast.error(t('misc.rcDemoBlockedTitle'), {
+        description: t('misc.rcDemoBlockedDesc'),
       });
       return;
     }
@@ -314,7 +314,7 @@ export function MyRecurringSchedulePanel({
     const target = availableSlots.find((s) => s.id === selectedTargetId);
     if (!target) return;
     if (pendingTargetIds.has(target.id)) {
-      toast.error(t('rcAlreadyRequested'));
+      toast.error(t('misc.rcAlreadyRequested'));
       return;
     }
     setSubmitting(true);
@@ -357,12 +357,12 @@ export function MyRecurringSchedulePanel({
         // Non-blocking: the DB trigger already notified the coach in-app.
       }
 
-      toast.success(t('rcRequestSentTitle'), { description: t('rcRequestSentDesc') });
+      toast.success(t('misc.rcRequestSentTitle'), { description: t('misc.rcRequestSentDesc') });
       queryClient.invalidateQueries({ queryKey: ['my-change-requests', studentId] });
       backToOverview();
     } catch (e: any) {
-      toast.error(t('rcRequestErrorTitle'), {
-        description: e?.message || t('rcRequestErrorDesc'),
+      toast.error(t('misc.rcRequestErrorTitle'), {
+        description: e?.message || t('misc.rcRequestErrorDesc'),
       });
     } finally {
       setSubmitting(false);
@@ -371,7 +371,7 @@ export function MyRecurringSchedulePanel({
 
   const cancelRequest = async (requestId: string) => {
     if (isDemoModeActive()) {
-      toast.error(t('rcDemoBlockedTitle'), { description: t('rcDemoBlockedDesc') });
+      toast.error(t('misc.rcDemoBlockedTitle'), { description: t('misc.rcDemoBlockedDesc') });
       return;
     }
     if (isPreview && studentPreview.blockWrite()) return;
@@ -383,10 +383,10 @@ export function MyRecurringSchedulePanel({
         .eq('id', requestId)
         .eq('status', 'pending');
       if (error) throw error;
-      toast.success(t('rcCancelledTitle'));
+      toast.success(t('misc.rcCancelledTitle'));
       queryClient.invalidateQueries({ queryKey: ['my-change-requests', studentId] });
     } catch (e: any) {
-      toast.error(t('rcRequestErrorTitle'), { description: e?.message || t('rcRequestErrorDesc') });
+      toast.error(t('misc.rcRequestErrorTitle'), { description: e?.message || t('misc.rcRequestErrorDesc') });
     } finally {
       setCancellingId(null);
     }
@@ -417,18 +417,18 @@ export function MyRecurringSchedulePanel({
                 onClick={backToOverview}
                 className="mb-4 flex items-center gap-1 text-sm text-ivory/60 hover:text-ivory"
               >
-                <ArrowLeft className="h-4 w-4" /> {t('rcBack')}
+                <ArrowLeft className="h-4 w-4" /> {t('misc.rcBack')}
               </button>
               <DialogHeader className="space-y-2 text-left">
                 <DialogTitle className="font-heading text-2xl text-ivory font-semibold leading-tight">
-                  {pickFor?.type === 'add_second' ? t('rcAddSecondTitle') : t('rcPickTitle')}
+                  {pickFor?.type === 'add_second' ? t('misc.rcAddSecondTitle') : t('misc.rcPickTitle')}
                 </DialogTitle>
                 <DialogDescription className="text-ivory/70 text-sm leading-relaxed">
                   {pickFor?.type === 'change' && pickFor.current
-                    ? t('rcPickDescChange')
+                    ? t('misc.rcPickDescChange')
                         .replace('{day}', dayLabel(pickFor.current.weekday))
                         .replace('{time}', fmtSlotTime(`${pickFor.current.startTime}:00`))
-                    : t('rcPickDescAdd')}
+                    : t('misc.rcPickDescAdd')}
                 </DialogDescription>
               </DialogHeader>
 
@@ -437,7 +437,7 @@ export function MyRecurringSchedulePanel({
                   <Loader2 className="h-6 w-6 animate-spin text-ivory/60" />
                 </div>
               ) : candidates.length === 0 ? (
-                <p className="py-10 text-center text-sm text-ivory/60">{t('rcNoSlots')}</p>
+                <p className="py-10 text-center text-sm text-ivory/60">{t('misc.rcNoSlots')}</p>
               ) : (
                 <ul className="mt-5 space-y-2">
                   {candidates.map((slot) => {
@@ -462,7 +462,7 @@ export function MyRecurringSchedulePanel({
                               {dayLabel(slot.day_of_week)} · {fmtSlotTime(String(slot.start_time))}
                             </span>
                             <span className="mt-0.5 block text-xs text-ivory/55">
-                              {slot.duration_minutes ?? 60} {t('rcMinutes')}
+                              {slot.duration_minutes ?? 60} {t('misc.rcMinutes')}
                               {slot.lesson_type
                                 ? ` · ${translateLessonType(slot.lesson_type, language === 'es' ? 'es' : 'en')}`
                                 : ''}
@@ -470,7 +470,7 @@ export function MyRecurringSchedulePanel({
                           </span>
                           {alreadyRequested ? (
                             <Badge className="bg-amber-500/15 text-amber-300 border border-amber-400/30">
-                              {t('rcUnderReview')}
+                              {t('misc.rcUnderReview')}
                             </Badge>
                           ) : selected ? (
                             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gold-accent text-black">
@@ -484,7 +484,7 @@ export function MyRecurringSchedulePanel({
                 </ul>
               )}
 
-              <p className="mt-5 text-xs leading-relaxed text-ivory/50">{t('rcFreeNote')}</p>
+              <p className="mt-5 text-xs leading-relaxed text-ivory/50">{t('misc.rcFreeNote')}</p>
               <Button
                 onClick={submitRequest}
                 disabled={!selectedTarget || submitting || readOnly}
@@ -495,7 +495,7 @@ export function MyRecurringSchedulePanel({
                 ) : (
                   <RefreshCw className="h-5 w-5" />
                 )}
-                {t('rcSubmitRequest')}
+                {t('misc.rcSubmitRequest')}
               </Button>
             </>
           ) : (
@@ -505,10 +505,10 @@ export function MyRecurringSchedulePanel({
                   <CalendarCheck className="h-6 w-6 text-gold-accent" />
                 </div>
                 <DialogTitle className="font-heading text-2xl text-ivory font-semibold leading-tight">
-                  {t('rcTitle')}
+                  {t('misc.rcTitle')}
                 </DialogTitle>
                 <DialogDescription className="text-ivory/70 text-sm leading-relaxed">
-                  {t('rcDescription')}
+                  {t('misc.rcDescription')}
                 </DialogDescription>
               </DialogHeader>
 
@@ -525,11 +525,11 @@ export function MyRecurringSchedulePanel({
                     >
                       <div className="min-w-0">
                         <p className="text-sm text-ivory font-medium">
-                          {r.request_type === 'add_second' ? t('rcAddSecondTitle') : t('rcChangeTitle')}
+                          {r.request_type === 'add_second' ? t('misc.rcAddSecondTitle') : t('misc.rcChangeTitle')}
                           {': '}
                           {dayLabel(r.target_weekday)} · {fmtSlotTime(String(r.target_start_time))}
                         </p>
-                        <p className="mt-0.5 text-xs text-amber-200/80">{t('rcUnderReviewDesc')}</p>
+                        <p className="mt-0.5 text-xs text-amber-200/80">{t('misc.rcUnderReviewDesc')}</p>
                       </div>
                       {!readOnly && (
                         <button
@@ -537,7 +537,7 @@ export function MyRecurringSchedulePanel({
                           disabled={cancellingId === r.id}
                           className="shrink-0 rounded-full border border-white/15 px-3 py-1.5 text-xs text-ivory/70 hover:text-ivory disabled:opacity-50"
                         >
-                          {cancellingId === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('rcCancelRequest')}
+                          {cancellingId === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t('misc.rcCancelRequest')}
                         </button>
                       )}
                     </div>
@@ -547,7 +547,7 @@ export function MyRecurringSchedulePanel({
 
               {ownSchedules.length === 0 ? (
                 <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-6 text-center">
-                  <p className="text-sm text-ivory/70">{t('rcNoSchedule')}</p>
+                  <p className="text-sm text-ivory/70">{t('misc.rcNoSchedule')}</p>
                   <Button
                     onClick={() => {
                       onOpenChange(false);
@@ -555,7 +555,7 @@ export function MyRecurringSchedulePanel({
                     }}
                     className="mt-4 h-11 bg-gold-accent text-black hover:bg-gold-accent/90 font-semibold"
                   >
-                    {t('rcChooseSchedule')}
+                    {t('misc.rcChooseSchedule')}
                   </Button>
                 </div>
               ) : (
@@ -578,7 +578,7 @@ export function MyRecurringSchedulePanel({
                             </p>
                             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ivory/55">
                               <Clock className="h-3.5 w-3.5" />
-                              {slot.durationMinutes} {t('rcMinutes')}
+                              {slot.durationMinutes} {t('misc.rcMinutes')}
                               {slot.lessonType
                                 ? ` · ${translateLessonType(slot.lessonType, language === 'es' ? 'es' : 'en')}`
                                 : ''}
@@ -587,11 +587,11 @@ export function MyRecurringSchedulePanel({
                           </div>
                           {slot.hasPendingMove ? (
                             <Badge className="shrink-0 bg-amber-500/15 text-amber-300 border border-amber-400/30">
-                              {t('rcMoveScheduled')}
+                              {t('misc.rcMoveScheduled')}
                             </Badge>
                           ) : (
                             <Badge className="shrink-0 bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
-                              {t('rcConfirmed')}
+                              {t('misc.rcConfirmed')}
                             </Badge>
                           )}
                         </div>
@@ -615,7 +615,7 @@ export function MyRecurringSchedulePanel({
                             className="mt-3 w-full border-white/15 bg-transparent text-ivory hover:bg-white/5"
                           >
                             <RefreshCw className="h-4 w-4 mr-2" />
-                            {t('rcChangeSchedule')}
+                            {t('misc.rcChangeSchedule')}
                           </Button>
                         )}
                       </div>
@@ -627,7 +627,7 @@ export function MyRecurringSchedulePanel({
               {familySchedules.length > 0 && (
                 <div className="mt-6">
                   <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-ivory/45">
-                    {t('rcFamilyTitle')}
+                    {t('misc.rcFamilyTitle')}
                   </p>
                   <div className="space-y-3">
                     {familySchedules.map((slot) => (
@@ -646,7 +646,7 @@ export function MyRecurringSchedulePanel({
                             </p>
                             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ivory/55">
                               <Clock className="h-3.5 w-3.5" />
-                              {slot.durationMinutes} {t('rcMinutes')}
+                              {slot.durationMinutes} {t('misc.rcMinutes')}
                               {slot.lessonType
                                 ? ` · ${translateLessonType(slot.lessonType, language === 'es' ? 'es' : 'en')}`
                                 : ''}
@@ -675,14 +675,14 @@ export function MyRecurringSchedulePanel({
                   className="mt-4 h-12 w-full border-gold-accent/40 bg-transparent text-gold-accent hover:bg-gold-accent/10 font-semibold gap-2"
                 >
                   <Plus className="h-5 w-5" />
-                  {t('rcAddSecondCta')}
+                  {t('misc.rcAddSecondCta')}
                 </Button>
               )}
 
               {isPriorityPlan(effectivePlan) && (
                 <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-ivory/45">
                   <X className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  {t('rcPriorityNote')}
+                  {t('misc.rcPriorityNote')}
                 </p>
               )}
             </>

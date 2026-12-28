@@ -196,7 +196,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
           : label(r.target_weekday, String(r.target_start_time).slice(0, 5));
         return {
           ...r,
-          studentName: prof?.full_name ?? prof?.email ?? t('rcUnknownStudent'),
+          studentName: prof?.full_name ?? prof?.email ?? t('misc.rcUnknownStudent'),
           studentEmail: prof?.email ?? null,
           currentLabel,
           currentWeekday,
@@ -260,7 +260,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
         .single();
       if (freshError) throw freshError;
       if (!fresh || (fresh as any).status !== 'pending') {
-        throw new Error(t('rcAlreadyReviewed'));
+        throw new Error(t('misc.rcAlreadyReviewed'));
       }
       const targetSlotId = (fresh as any).target_slot_id as string;
       const { data: target, error: targetError } = await supabase
@@ -270,7 +270,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
         .single();
       if (targetError) throw targetError;
       if (!target || !(target as any).is_available || (target as any).student_id) {
-        throw new Error(t('rcSlotTaken'));
+        throw new Error(t('misc.rcSlotTaken'));
       }
       // The target row is the source of truth for day/time/duration — not
       // the request's denormalized copy.
@@ -295,14 +295,14 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
           (o) => isPriorityPlan(o.plan_at_request) && !isPriorityPlan((fresh as any).plan_at_request),
         )
       ) {
-        throw new Error(t('rcPriorityBlocked'));
+        throw new Error(t('misc.rcPriorityBlocked'));
       }
 
       // 3. Plan limit (only 'add_second' grows the count; a 'change' swaps).
       if (isAddSecond) {
         const count = await countDistinctSchedules((fresh as any).student_id);
         if (count >= maxRecurringSlotsForPlan((fresh as any).plan_at_request)) {
-          throw new Error(t('rcLimitReached'));
+          throw new Error(t('misc.rcLimitReached'));
         }
       }
 
@@ -321,7 +321,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
         effectiveDate: nextOccurrenceOfWeekday(targetWeekday),
       });
       if (clashes.length > 0) {
-        throw new Error(`${t('rcConflictWith')} ${clashes.join(', ')}`);
+        throw new Error(`${t('misc.rcConflictWith')} ${clashes.join(', ')}`);
       }
       const { data: claimedSameDay, error: claimedSameDayError } = await supabase
         .from('fixed_schedule_slots')
@@ -340,7 +340,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
             Number(s.duration_minutes ?? 60),
           ),
       );
-      if (fixedClash) throw new Error(t('rcConflictWith'));
+      if (fixedClash) throw new Error(t('misc.rcConflictWith'));
 
       const effectiveDate = nextOccurrenceOfWeekday(targetWeekday);
 
@@ -412,7 +412,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
         .eq('is_available', true)
         .is('student_id', null)
         .select('id');
-      if (claimErr || !claimed?.length) throw new Error(t('rcClaimFailed'));
+      if (claimErr || !claimed?.length) throw new Error(t('misc.rcClaimFailed'));
 
       // Rollback for 'add_second': undo the claim (and a recurring slot
       // created by THIS attempt, with its generated lessons) so a failure
@@ -598,7 +598,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
           .eq('status', 'pending')
           .select('id');
         if (approveError) throw approveError;
-        if (!approvedRows?.length) throw new Error(t('rcAlreadyReviewed'));
+        if (!approvedRows?.length) throw new Error(t('misc.rcAlreadyReviewed'));
       } catch (applyError) {
         if (isAddSecond) await rollbackAddSecond();
         throw applyError;
@@ -613,11 +613,11 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
             status: 'denied',
             reviewed_by: user.id,
             reviewed_at: new Date().toISOString(),
-            review_note: t('rcAutoDeniedNote'),
+            review_note: t('misc.rcAutoDeniedNote'),
             updated_at: new Date().toISOString(),
           })
           .eq('id', o.id);
-        await notifyStudent(o.student_id, false, req.targetLabel, t('rcAutoDeniedNote'));
+        await notifyStudent(o.student_id, false, req.targetLabel, t('misc.rcAutoDeniedNote'));
       }
 
       // 10. Notify the approved student.
@@ -630,16 +630,16 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
       );
 
       toast({
-        title: t('rcApprovedTitle'),
-        description: t('rcApprovedDesc')
+        title: t('misc.rcApprovedTitle'),
+        description: t('misc.rcApprovedDesc')
           .replace('{name}', req.studentName)
           .replace('{slot}', req.targetLabel),
       });
       invalidate();
     } catch (e: any) {
       toast({
-        title: t('rcApproveErrorTitle'),
-        description: e?.message || t('rcRequestErrorDesc'),
+        title: t('misc.rcApproveErrorTitle'),
+        description: e?.message || t('misc.rcRequestErrorDesc'),
         variant: 'destructive',
       });
     } finally {
@@ -665,14 +665,14 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
         .eq('status', 'pending');
       if (error) throw error;
       await notifyStudent(req.student_id, false, req.targetLabel, note);
-      toast({ title: t('rcDeniedTitle'), description: t('rcDeniedDesc').replace('{name}', req.studentName) });
+      toast({ title: t('misc.rcDeniedTitle'), description: t('misc.rcDeniedDesc').replace('{name}', req.studentName) });
       setDenyingId(null);
       setDenyNote('');
       invalidate();
     } catch (e: any) {
       toast({
-        title: t('rcApproveErrorTitle'),
-        description: e?.message || t('rcRequestErrorDesc'),
+        title: t('misc.rcApproveErrorTitle'),
+        description: e?.message || t('misc.rcRequestErrorDesc'),
         variant: 'destructive',
       });
     } finally {
@@ -696,12 +696,12 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
     <div className="glass-card p-4 sm:p-5 space-y-3">
       <div className="flex items-center gap-2">
         <RefreshCw className="h-5 w-5 text-gold-accent" />
-        <h2 className="text-ivory font-heading font-semibold text-lg">{t('rcReviewTitle')}</h2>
+        <h2 className="text-ivory font-heading font-semibold text-lg">{t('misc.rcReviewTitle')}</h2>
         <Badge className="bg-gold-accent/15 text-gold-accent border border-gold-accent/40">
           {sorted.length}
         </Badge>
       </div>
-      <p className="text-xs text-ivory/55 leading-relaxed">{t('rcReviewDesc')}</p>
+      <p className="text-xs text-ivory/55 leading-relaxed">{t('misc.rcReviewDesc')}</p>
 
       {isLoading ? (
         <div className="flex items-center justify-center py-8">
@@ -721,14 +721,14 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
                     <span className="truncate">{req.studentName}</span>
                     {planBadge(req.plan_at_request)}
                     <Badge variant="outline" className="border-white/15 text-ivory/70">
-                      {req.request_type === 'add_second' ? t('rcReviewAddSecond') : t('rcReviewChange')}
+                      {req.request_type === 'add_second' ? t('misc.rcReviewAddSecond') : t('misc.rcReviewChange')}
                     </Badge>
                   </p>
                   <p className="mt-1 text-xs text-ivory/60">
                     {req.currentLabel
-                      ? `${t('rcReviewCurrent')}: ${req.currentLabel} → `
+                      ? `${t('misc.rcReviewCurrent')}: ${req.currentLabel} → `
                       : ''}
-                    {t('rcReviewRequested')}: <span className="text-ivory font-medium">{req.targetLabel}</span>
+                    {t('misc.rcReviewRequested')}: <span className="text-ivory font-medium">{req.targetLabel}</span>
                   </p>
                   <p className="mt-0.5 text-[11px] text-ivory/40">
                     {new Date(req.created_at).toLocaleDateString(lang === 'es' ? 'es-MX' : 'en-US', {
@@ -746,7 +746,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
                   <Textarea
                     value={denyNote}
                     onChange={(e) => setDenyNote(e.target.value)}
-                    placeholder={t('rcReviewDenyNote')}
+                    placeholder={t('misc.rcReviewDenyNote')}
                     className="bg-white/5 border-white/15 text-ivory text-sm min-h-[64px]"
                   />
                   <div className="flex gap-2">
@@ -757,7 +757,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
                       onClick={() => denyRequest(req)}
                     >
                       {busyId === req.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
-                      {t('rcReviewDenyConfirm')}
+                      {t('misc.rcReviewDenyConfirm')}
                     </Button>
                     <Button
                       size="sm"
@@ -768,7 +768,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
                         setDenyNote('');
                       }}
                     >
-                      {t('rcReviewCancel')}
+                      {t('misc.rcReviewCancel')}
                     </Button>
                   </div>
                 </div>
@@ -785,7 +785,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
                     ) : (
                       <Check className="h-4 w-4" />
                     )}
-                    {t('rcReviewApprove')}
+                    {t('misc.rcReviewApprove')}
                   </Button>
                   <Button
                     size="sm"
@@ -795,7 +795,7 @@ export function ChangeRequestReviewCard({ coachId }: Props) {
                     className="border-white/15 text-ivory gap-1.5"
                   >
                     <X className="h-4 w-4" />
-                    {t('rcReviewDeny')}
+                    {t('misc.rcReviewDeny')}
                   </Button>
                 </div>
               )}

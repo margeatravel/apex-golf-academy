@@ -453,8 +453,8 @@ export default function StudentDashboard() {
     const name = (other as any).student_name as string | undefined;
     if (!name) return t('ui.studentLessons.sharedPackageTag');
     return (other as any).source === 'family'
-      ? t('rcFamilySlot').replace('{name}', name)
-      : t('rcSharedSlot').replace('{name}', name);
+      ? t('misc.rcFamilySlot').replace('{name}', name)
+      : t('misc.rcSharedSlot').replace('{name}', name);
   }, [recurringSlots]);
 
   const { data: bestRound } = useQuery({
