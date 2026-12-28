@@ -9,7 +9,8 @@ import {
   Home, CalendarCheck, GraduationCap, CircleDot, Sparkles, Repeat,
   TrendingDown, TrendingUp, Trophy, Minus as MinusIcon, RefreshCw, Lock, Play,
 } from 'lucide-react';
-import { Package as PackageIcon, Crown } from 'lucide-react';
+import { Package as PackageIcon, Crown, Lock as LockIcon } from 'lucide-react';
+import { previewSource } from '@/lib/mediaPreview';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -474,7 +475,8 @@ export default function StudentDashboard() {
     enabled: !!profile?.id,
   });
 
-  // Latest video the student can open (videos + coach-uploaded media) — preview on the Mis Videos card.
+  // Latest video (videos + coach-uploaded media) — preview on the Mis Videos card.
+  // Without a plan it shows blurred and locked: they see it is them, not the video.
   const canAccessVideos = hasVideosAccess(effectivePlan, graceUntil, trialEndsAt);
   const { data: latestVideo } = useQuery({
     queryKey: ['student-latest-video', profile?.id],
@@ -482,7 +484,7 @@ export default function StudentDashboard() {
       const [{ data: vids }, { data: media }] = await Promise.all([
         supabase
           .from('videos')
-          .select('id, title, file_type, category, upload_date, thumbnail_url')
+          .select('id, title, file_url, file_type, category, upload_date, thumbnail_url')
           .eq('student_id', profile!.id)
           .order('upload_date', { ascending: false })
           .limit(1),
@@ -497,13 +499,13 @@ export default function StudentDashboard() {
       const m = (media || [])[0] as any;
       const vDate = v ? new Date(v.upload_date).getTime() : 0;
       const mDate = m ? new Date(m.uploaded_at).getTime() : 0;
-      if (m && mDate > vDate) return { title: m.title || 'Media', thumbnail_url: m.thumbnail_url ?? null } as const;
-      if (v) return { title: v.title, thumbnail_url: v.thumbnail_url ?? null } as const;
+      if (m && mDate > vDate) return { title: m.title || 'Media', preview: previewSource(m) } as const;
+      if (v) return { title: v.title, preview: previewSource(v) } as const;
       return null;
     },
-    enabled: !!profile?.id && canAccessVideos,
+    enabled: !!profile?.id,
   });
-  const latestVideoThumb = useSignedMediaUrl(latestVideo?.thumbnail_url ?? null);
+  const latestVideoThumb = useSignedMediaUrl(latestVideo?.preview ?? null);
 
   // ── Lesson pricing (per-coach; the student's assigned coach controls it) ──
   // When an admin launches Student Preview from a specific coach row, override
@@ -1118,7 +1120,7 @@ export default function StudentDashboard() {
             style={latestVideoThumb ? undefined : { background: 'linear-gradient(135deg,#1d4a2e 0%,#0f2a1a 55%,#0a1810 100%)' }}
           >
             {latestVideoThumb ? (
-              <img src={latestVideoThumb} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              <img src={latestVideoThumb} alt="" draggable={false} className={`absolute inset-0 h-full w-full object-cover ${canAccessVideos ? '' : 'blur-[2px] scale-[1.02]'}`} />
             ) : (
               <div aria-hidden className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at 50% 120%,rgba(240,192,64,0.18),transparent 60%)' }} />
             )}
@@ -1128,7 +1130,9 @@ export default function StudentDashboard() {
                 className="h-[52px] w-[52px] rounded-full flex items-center justify-center"
                 style={{ background: 'rgba(240,192,64,0.9)', boxShadow: '0 6px 24px rgba(0,0,0,0.45)' }}
               >
-                <Play className="h-5 w-5" fill="#12291c" color="#12291c" />
+                {canAccessVideos || !latestVideo
+                  ? <Play className="h-5 w-5" fill="#12291c" color="#12291c" />
+                  : <LockIcon className="h-5 w-5" color="#12291c" />}
               </div>
             </div>
             <span className="absolute left-3 bottom-2.5 text-[11px] text-ivory/90 px-2 py-0.5 rounded-full max-w-[85%] truncate" style={{ background: 'rgba(0,0,0,0.55)' }}>

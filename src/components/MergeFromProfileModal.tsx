@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,6 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { hasRemainingLessons } from '@/lib/packageStatus';
+import { isPlaceholderEmail } from '@/lib/duplicateDetection';
 
 interface MergeFromProfileModalProps {
   open: boolean;
@@ -20,12 +22,16 @@ interface MergeFromProfileModalProps {
   };
 }
 
+const shownEmail = (email?: string | null) =>
+  !email || isPlaceholderEmail(email) ? 'Sin cuenta propia todavía' : email;
+
 export function MergeFromProfileModal({ open, onOpenChange, currentStudent }: MergeFromProfileModalProps) {
   const [search, setSearch] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [merging, setMerging] = useState(false);
   const [confirmStep, setConfirmStep] = useState(false);
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { toast } = useToast();
 
   // Fetch all students except current
@@ -37,11 +43,17 @@ export function MergeFromProfileModal({ open, onOpenChange, currentStudent }: Me
         .select('id, full_name, email')
         .neq('id', currentStudent.id)
         .order('full_name');
+      // Merged profiles lose their student role; do not offer them again.
+      const { data: roles, error: rolesError } = await supabase.from('user_roles').select('user_id');
+      const withRole = new Set((roles || []).map((r) => r.user_id));
+      const leftovers = new Set(
+        rolesError ? [] : (profiles || []).filter((p) => !withRole.has(p.id)).map((p) => p.id),
+      );
       return (profiles || []).filter((p: any) => {
         const isMerged =
           (p.email && /^merged\+.*@archived\.local$/i.test(p.email)) ||
           (p.full_name && p.full_name.startsWith('[MERGED]'));
-        return !isMerged;
+        return !isMerged && !leftovers.has(p.id);
       });
     },
     enabled: open,
@@ -68,10 +80,15 @@ export function MergeFromProfileModal({ open, onOpenChange, currentStudent }: Me
     enabled: !!selectedStudentId,
   });
 
+  // Same rule as the server: the profile with a real email survives.
+  const keepsSelected = !!selectedStudent && isPlaceholderEmail(currentStudent.email) && !isPlaceholderEmail(selectedStudent.email);
+  const kept = keepsSelected ? selectedStudent : currentStudent;
+  const absorbed = keepsSelected ? currentStudent : selectedStudent;
+
   const filtered = allStudents.filter((s: any) => {
     if (!search.trim()) return true;
     const q = search.toLowerCase();
-    return (s.full_name || '').toLowerCase().includes(q) || s.email.toLowerCase().includes(q);
+    return (s.full_name || '').toLowerCase().includes(q) || (s.email || '').toLowerCase().includes(q);
   });
 
   const handleMerge = async () => {
@@ -79,7 +96,8 @@ export function MergeFromProfileModal({ open, onOpenChange, currentStudent }: Me
     setMerging(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      // Current student is PRIMARY (keeps), selected is DUPLICATE (gets absorbed)
+      // The server always keeps the profile with the student's real login and
+      // answers which one it was (keptId).
       const res = await supabase.functions.invoke('merge-students', {
         body: { primaryId: currentStudent.id, duplicateId: selectedStudentId },
         headers: { Authorization: `Bearer ${session?.access_token}` },
@@ -104,6 +122,8 @@ export function MergeFromProfileModal({ open, onOpenChange, currentStudent }: Me
 
       onOpenChange(false);
       resetState();
+      const keptId = res.data?.keptId;
+      if (keptId && keptId !== currentStudent.id) navigate(`/admin/student/${keptId}`, { replace: true });
     } catch (err: any) {
       toast({ title: 'Error', description: err.message, variant: 'destructive' });
     } finally {
@@ -179,8 +199,8 @@ export function MergeFromProfileModal({ open, onOpenChange, currentStudent }: Me
             {/* Confirm view */}
             <div className="p-3 rounded-lg bg-primary/10 border border-primary/20 space-y-1">
               <Badge className="bg-primary text-primary-foreground text-xs">Kept</Badge>
-              <p className="font-semibold text-sm">{currentStudent.full_name || '—'}</p>
-              <p className="text-xs text-muted-foreground">{currentStudent.email}</p>
+              <p className="font-semibold text-sm">{kept?.full_name || '—'}</p>
+              <p className="text-xs text-muted-foreground">{shownEmail(kept?.email)}</p>
             </div>
 
             <div className="flex justify-center">
@@ -189,9 +209,9 @@ export function MergeFromProfileModal({ open, onOpenChange, currentStudent }: Me
 
             <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 space-y-1">
               <Badge variant="destructive" className="text-xs">Absorbed</Badge>
-              <p className="font-semibold text-sm">{selectedStudent?.full_name || '—'}</p>
-              <p className="text-xs text-muted-foreground">{selectedStudent?.email}</p>
-              {selectedStats && (
+              <p className="font-semibold text-sm">{absorbed?.full_name || '—'}</p>
+              <p className="text-xs text-muted-foreground">{shownEmail(absorbed?.email)}</p>
+              {!keepsSelected && selectedStats && (
                 <div className="flex gap-3 pt-1 flex-wrap">
                   <span className="text-xs flex items-center gap-1"><BookOpen className="h-3 w-3" />{selectedStats.lessonCount} lessons</span>
                   <span className="text-xs flex items-center gap-1"><Package className="h-3 w-3" />{selectedStats.packages.length} packages</span>
@@ -202,7 +222,7 @@ export function MergeFromProfileModal({ open, onOpenChange, currentStudent }: Me
               )}
             </div>
 
-            {selectedStats && (selectedStats.packages.filter((p: any) => hasRemainingLessons(p)).length > 0 || selectedStats.videoCount > 0) && (
+            {!keepsSelected && selectedStats && (selectedStats.packages.filter((p: any) => hasRemainingLessons(p)).length > 0 || selectedStats.videoCount > 0) && (
               <div className="p-3 rounded-lg bg-accent/10 border border-accent/20">
                 {selectedStats.packages.filter((p: any) => hasRemainingLessons(p)).length > 0 && (
                   <>

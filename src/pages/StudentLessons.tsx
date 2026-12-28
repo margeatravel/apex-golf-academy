@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, hasVideosAccess } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useStudentPreview } from '@/contexts/StudentPreviewContext';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ import { isEffectivelyTaken } from '@/lib/lessonStatus';
 import { PackageGroupDivider } from '@/components/lessons/PackageGroupDivider';
 import { translateLessonType } from '@/lib/lessonTypeLabel';
 import { VideoDetailModal } from '@/components/VideoDetailModal';
+import { previewSource } from '@/lib/mediaPreview';
 import { useSignedMediaUrl as useSignedLessonVideoUrl } from '@/hooks/useSignedMediaUrl';
 import { openGoogleCalendar } from '@/lib/addToGoogleCalendar';
 import {
@@ -70,25 +71,27 @@ function groupByMonth(sortedLessons: any[], locale: string = 'en-US'): { label: 
   return groups;
 }
 
-function LessonVideoThumb({ v, onOpen }: { v: any; onOpen: () => void }) {
-  const thumb = useSignedLessonVideoUrl(v.thumbnail_url);
-  const file = useSignedLessonVideoUrl(v.file_url);
+function LessonVideoThumb({ v, locked, onOpen }: { v: any; locked: boolean; onOpen: () => void }) {
+  const thumb = useSignedLessonVideoUrl(previewSource(v));
+  // Without a plan the video file itself is never requested, only its picture.
+  const file = useSignedLessonVideoUrl(locked || previewSource(v) ? null : v.file_url);
   return (
     <button
       type="button"
       onClick={onOpen}
       className="relative shrink-0 rounded-lg overflow-hidden group"
       style={{ width: 96, height: 64, background: 'rgba(255,255,255,0.06)' }}
-      aria-label={`Play ${v.title || 'lesson video'}`}
+      aria-label={locked ? `Ver planes para abrir ${v.title || 'este video'}` : `Play ${v.title || 'lesson video'}`}
     >
       {thumb ? (
         <img
           src={thumb}
           alt={v.title || 'Lesson video'}
-          className="w-full h-full object-cover"
+          draggable={false}
+          className={`w-full h-full object-cover ${locked ? 'blur-[1.5px] scale-[1.03]' : ''}`}
           loading="lazy"
         />
-      ) : (
+      ) : locked ? null : (
         <video
           src={file ?? undefined}
           className="w-full h-full object-cover"
@@ -99,7 +102,9 @@ function LessonVideoThumb({ v, onOpen }: { v: any; onOpen: () => void }) {
       )}
       <div className="absolute inset-0 bg-black/30 group-hover:bg-black/20 transition-colors flex items-center justify-center">
         <div className="h-7 w-7 rounded-full flex items-center justify-center" style={{ background: 'rgba(240,192,64,0.9)' }}>
-          <Play className="h-3.5 w-3.5 text-black ml-0.5" fill="currentColor" />
+          {locked
+            ? <Lock className="h-3.5 w-3.5 text-black" />
+            : <Play className="h-3.5 w-3.5 text-black ml-0.5" fill="currentColor" />}
         </div>
       </div>
     </button>
@@ -107,7 +112,8 @@ function LessonVideoThumb({ v, onOpen }: { v: any; onOpen: () => void }) {
 }
 
 export default function StudentLessons() {
-  const { user, profile, hasLinkedCoach, effectivePlan } = useAuth();
+  const { user, profile, hasLinkedCoach, effectivePlan, graceUntil, trialEndsAt } = useAuth();
+  const canAccessVideos = hasVideosAccess(effectivePlan, graceUntil, trialEndsAt);
   const { blockWrite } = useStudentPreview();
   const { t, language } = useLanguage();
   const locale = language === 'es' ? 'es-MX' : 'en-US';
@@ -693,7 +699,12 @@ export default function StudentLessons() {
                 </div>
                 <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
                   {lessonVideos.map((v) => (
-                    <LessonVideoThumb key={v.id} v={v} onOpen={() => setOpenVideoId(v.id)} />
+                    <LessonVideoThumb
+                      key={v.id}
+                      v={v}
+                      locked={!canAccessVideos}
+                      onOpen={() => (canAccessVideos ? setOpenVideoId(v.id) : navigate('/plans'))}
+                    />
                   ))}
                 </div>
               </div>

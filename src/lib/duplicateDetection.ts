@@ -89,9 +89,9 @@ function sharedLastName(aTokens: string[], bTokens: string[]): boolean {
 
 /** Is this an import placeholder email? */
 export function isPlaceholderEmail(email: string): boolean {
-  return /^import_\d+_\d+@scgolf\.placeholder$/i.test(email) ||
-    /^split-.*@placeholder\.local$/i.test(email) ||
-    /^no-email-.*@placeholder\.local$/i.test(email);
+  // Any address the site made up for a student without an account:
+  // @placeholder.sc, @placeholder.local, @scgolf.placeholder...
+  return !email || /placeholder|@archived\.local$/i.test(email);
 }
 
 /** Is this profile a soft-deleted "merged" duplicate? */

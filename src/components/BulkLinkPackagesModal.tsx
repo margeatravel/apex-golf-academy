@@ -518,21 +518,26 @@ export function BulkLinkPackagesModal({ open, onOpenChange, slots: rawSlots, onL
     let mergeFailed = 0;
     let linked = 0;
     let linkFailed = 0;
-    const alreadyMergedDuplicates = new Set<string>();
+    // Absorbed or requested profile -> the one that survived the merge.
+    const keptFor = new Map<string, string>();
 
     try {
       const todayStr = new Date().toISOString().substring(0, 10);
 
       for (const slot of toMerge) {
-        const primaryId = matches[slot.id];
+        let primaryId = matches[slot.id];
         const duplicateId = slot.student_id;
         if (!primaryId || primaryId === duplicateId) continue;
 
-        if (!alreadyMergedDuplicates.has(duplicateId)) {
+        primaryId = keptFor.get(primaryId) ?? primaryId;
+        if (keptFor.has(duplicateId)) {
+          primaryId = keptFor.get(duplicateId)!;
+        } else {
           try {
-            const { error: mergeErr } = await supabase.functions.invoke('merge-students', {
+            const { data: mergeData, error: invokeErr } = await supabase.functions.invoke('merge-students', {
               body: { primaryId, duplicateId },
             });
+            const mergeErr = invokeErr || mergeData?.error;
             if (mergeErr) {
               console.warn(
                 '[BulkLinkPackagesModal] merge failed:',
@@ -544,7 +549,10 @@ export function BulkLinkPackagesModal({ open, onOpenChange, slots: rawSlots, onL
               mergeFailed++;
               continue;
             }
-            alreadyMergedDuplicates.add(duplicateId);
+            const keptId: string = mergeData?.keptId ?? primaryId;
+            keptFor.set(duplicateId, keptId);
+            keptFor.set(primaryId, keptId);
+            primaryId = keptId;
             merged++;
           } catch (e) {
             console.warn('[BulkLinkPackagesModal] merge threw:', e);

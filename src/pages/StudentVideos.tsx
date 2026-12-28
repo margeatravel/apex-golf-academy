@@ -3,6 +3,7 @@ import { useAuth, hasVideosAccess, isInTrial } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { previewSource } from '@/lib/mediaPreview';
 import { Video, Upload, Play, BarChart3, GraduationCap, CheckCircle, AlertCircle, Download, GitCompare, Lock, Sparkles, Check, Clock } from 'lucide-react';
 import { downloadVideo } from '@/lib/downloadVideo';
 import { isDirectVideoFile } from '@/lib/proZoneCategories';
@@ -76,18 +77,19 @@ function LockedVideoCard({
   fallbackTitle: string;
   membersOnly: string;
 }) {
-  const signedThumbnail = useSignedLessonVideoUrl(video?.thumbnail_url);
+  const signedThumbnail = useSignedLessonVideoUrl(previewSource(video));
   const date = video?.upload_date
     ? new Intl.DateTimeFormat(locale, { month: 'short', day: '2-digit', year: 'numeric' }).format(new Date(video.upload_date))
     : null;
 
   return (
-    <div className="glass-card overflow-hidden opacity-75">
+    <div className="glass-card overflow-hidden">
       <div className="aspect-[16/10] bg-black/30 flex items-center justify-center relative overflow-hidden">
         {signedThumbnail ? (
           <img
             src={signedThumbnail}
             alt=""
+            draggable={false}
             className="h-full w-full object-cover blur-[2px] scale-[1.02]"
           />
         ) : (
@@ -152,7 +154,11 @@ async function fetchLockedVideoInventory(studentId: string): Promise<LockedVideo
     videoCount: lessonVideos.length + mediaRows.length,
     analysisCount: videoRows.filter((video) => video.category === 'analysis').length,
     recentItems: [...videoRows, ...mediaRows]
-      .sort((a, b) => new Date(b.upload_date).getTime() - new Date(a.upload_date).getTime())
+      // Newest first, but the ones with a picture go ahead: the student must
+      // recognise themselves.
+      .sort((a, b) =>
+        Number(!!previewSource(b)) - Number(!!previewSource(a)) ||
+        new Date(b.upload_date).getTime() - new Date(a.upload_date).getTime())
       .slice(0, 3),
   };
 }
