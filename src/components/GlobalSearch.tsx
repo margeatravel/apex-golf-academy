@@ -125,10 +125,10 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
 
       // Videos / media — by title or category.
       let mediaQuery = supabase
-        .from('student_media')
-        .select('id, title, category, student_id, created_at')
+        .from('videos')
+        .select('id, title, category, student_id, upload_date')
         .or(`title.ilike.${like},category.ilike.${like}`)
-        .order('created_at', { ascending: false })
+        .order('upload_date', { ascending: false })
         .limit(6);
       if (!isStaff && user?.id) mediaQuery = mediaQuery.eq('student_id', user.id);
 
