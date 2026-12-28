@@ -418,7 +418,7 @@ export default function AdminCalendar() {
                   toast.error(e?.message || 'No se pudo generar el PDF');
                 } finally { setPdfBusy(false); }
               }}
-              className="h-9"
+              className="h-8 px-3 text-xs"
               title="PDF imprimible con horarios libres de los próximos 7 días"
             >
               {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <FileDown className="h-3.5 w-3.5 mr-1" />}

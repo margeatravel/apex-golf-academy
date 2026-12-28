@@ -67,14 +67,14 @@ export function LessonsGivenPdfButton() {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" className="gap-2"><FileDown className="h-4 w-4" />PDF clases dadas</Button>
+        <Button size="sm" variant="outline" className="h-8 gap-1.5 px-3 text-xs"><FileDown className="h-3.5 w-3.5" />PDF clases dadas</Button>
       </PopoverTrigger>
       <PopoverContent className="w-64 space-y-2">
         <label className="text-xs">Desde</label>
         <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <label className="text-xs">Hasta</label>
         <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-        <Button className="w-full gap-2" onClick={run} disabled={busy}>
+        <Button size="sm" className="h-8 w-full gap-1.5 text-xs" onClick={run} disabled={busy}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}Descargar PDF
         </Button>
       </PopoverContent>
@@ -139,8 +139,8 @@ export function RecurringSchedulePdfButton() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline" className="gap-2" disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}Descargar PDF
+        <Button size="sm" variant="outline" className="h-8 gap-1.5 px-3 text-xs" disabled={busy}>
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />}Descargar PDF
           <ChevronDown className="h-3 w-3" />
         </Button>
       </DropdownMenuTrigger>

@@ -1104,9 +1104,9 @@ export default function AdminRevenue() {
             size="sm"
             variant="outline"
             onClick={handleDownloadPdf}
-            className="border-[#F0C040]/50 text-[#F0C040] hover:bg-[#F0C040]/10 font-semibold"
+            className="h-8 px-3 text-xs border-[#F0C040]/50 text-[#F0C040] hover:bg-[#F0C040]/10 font-semibold"
           >
-            <FileDown className="h-4 w-4 mr-1.5" />
+            <FileDown className="h-3.5 w-3.5 mr-1.5" />
             {language === 'es' ? 'Reporte PDF' : 'PDF report'}
           </Button>
           <Button

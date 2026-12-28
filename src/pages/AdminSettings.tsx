@@ -2169,6 +2169,7 @@ export function AdminPlansBillingPage() {
           <Button
             variant="default"
             size="sm"
+            className="h-8 px-3 text-xs"
             disabled={preparingClientPdf}
             onClick={async () => {
               try {
@@ -2187,12 +2188,13 @@ export function AdminPlansBillingPage() {
               }
             }}
           >
-            {preparingClientPdf ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <LucideIcons.Download className="w-4 h-4 mr-2" />}
+            {preparingClientPdf ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <LucideIcons.Download className="w-3.5 h-3.5 mr-1.5" />}
             {preparingClientPdf ? 'Preparando…' : clientPdf ? 'Descargar PDF para clientes' : 'PDF para clientes'}
           </Button>
           <Button
             variant="outline"
             size="sm"
+            className="h-8 px-3 text-xs"
             onClick={async () => {
               try {
                 const { downloadPlansPdf } = await import('@/lib/plansPdf');
@@ -2202,7 +2204,7 @@ export function AdminPlansBillingPage() {
               }
             }}
           >
-            <LucideIcons.Download className="w-4 h-4 mr-2" /> PDF de planes
+            <LucideIcons.Download className="w-3.5 h-3.5 mr-1.5" /> PDF de planes
           </Button>
         </div>
       )}
@@ -2247,22 +2249,12 @@ export function LessonPricingPdfButton({ pricing, refreshing }: { pricing: Lesso
           toast.error('No se pudo descargar el PDF');
         }
       }}
-      className="w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-left transition-all hover:brightness-105 active:scale-[0.99] disabled:opacity-70"
-      style={{ background: 'linear-gradient(135deg, #F0C040 0%, #D9AA42 100%)', boxShadow: '0 8px 24px rgba(240,192,64,0.22)' }}
+      title={issue ?? undefined}
+      className="inline-flex h-8 w-fit items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition hover:brightness-105 disabled:opacity-70"
+      style={{ background: '#F0C040', color: '#1B3A2C' }}
     >
-      <span className="h-10 w-10 flex-shrink-0 rounded-xl flex items-center justify-center" style={{ background: '#224A38' }}>
-        {preparing
-          ? <Loader2 className="h-5 w-5 animate-spin" style={{ color: '#F0C040' }} />
-          : <LucideIcons.Download className="h-5 w-5" style={{ color: '#F0C040' }} />}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-bold" style={{ color: '#1B3A2C' }}>
-          {preparing ? 'Preparando PDF…' : failed && !issue ? 'Reintentar PDF' : 'Descargar PDF de precios'}
-        </span>
-        <span className="block text-[11px] font-medium" style={{ color: '#1B3A2C', opacity: 0.8 }}>
-          {issue ?? 'Para clientes · con tus precios guardados'}
-        </span>
-      </span>
+      {preparing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LucideIcons.Download className="h-3.5 w-3.5" />}
+      {preparing ? 'Preparando…' : failed && !issue ? 'Reintentar PDF' : 'Descargar PDF'}
     </button>
   );
 }

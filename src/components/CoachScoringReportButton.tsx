@@ -94,9 +94,10 @@ export function CoachScoringReportButton({ studentId, studentName, handicap }: P
         variant="outline"
         onClick={handleClick}
         disabled={loading}
-        className="w-full gap-2 bg-white/5 border-white/10 text-ivory hover:bg-white/10 text-sm"
+        size="sm"
+        className="h-8 gap-1.5 px-3 bg-white/5 border-white/10 text-ivory hover:bg-white/10 text-xs"
       >
-        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
+        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />}
         Scoring Report (PDF)
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

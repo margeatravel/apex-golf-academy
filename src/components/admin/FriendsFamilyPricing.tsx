@@ -156,22 +156,12 @@ export function FriendsFamilyPricing({ userId, kind }: { userId: string; kind: K
               type="button"
               onClick={download}
               disabled={complete && !pdf && !failed}
-              className="w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-left transition-all hover:brightness-105 disabled:opacity-70"
-              style={{ background: 'linear-gradient(135deg, #F0C040 0%, #D9AA42 100%)' }}
+              className="inline-flex h-8 w-fit items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition hover:brightness-105 disabled:opacity-70"
+              style={{ background: '#F0C040', color: '#1B3A2C' }}
+              aria-label={`Descargar PDF ${text.title}`}
             >
-              <span className="h-10 w-10 flex-shrink-0 rounded-xl flex items-center justify-center" style={{ background: '#224A38' }}>
-                {complete && !pdf && !failed
-                  ? <Loader2 className="h-5 w-5 animate-spin" style={{ color: '#F0C040' }} />
-                  : <Download className="h-5 w-5" style={{ color: '#F0C040' }} />}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-bold" style={{ color: '#1B3A2C' }}>
-                  {failed ? 'Reintentar PDF' : `Descargar PDF ${text.title}`}
-                </span>
-                {!complete && (
-                  <span className="block text-[11px] font-medium" style={{ color: '#1B3A2C' }}>Primero pon los 4 precios</span>
-                )}
-              </span>
+              {complete && !pdf && !failed ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+              {failed ? 'Reintentar PDF' : 'Descargar PDF'}
             </button>
           )}
           <div className="space-y-2">
