@@ -26,6 +26,10 @@ interface GlobalSearchProps {
   variant?: 'pill' | 'icon';
 }
 
+/** Lowercase and without accents, so "gonzalez" finds "González". */
+const plain = (value: string | null | undefined) =>
+  (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 /**
  * App-wide search. Renders a small magnifying-glass button that opens a
  * centered Command palette. Searches across students, lessons, packages
@@ -55,23 +59,50 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
   }, []);
 
   const term = q.trim();
-  const enabled = open && term.length >= 2;
+  // Lessons, packages and videos are looked up only once typing pauses.
+  const [searchTerm, setSearchTerm] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchTerm(term), 250);
+    return () => window.clearTimeout(timer);
+  }, [term]);
+  const enabled = open && term.length >= 2 && searchTerm.length >= 2;
+
+  // The student list loads once when the search opens and is filtered in the
+  // browser, so names appear while typing without waiting for the server.
+  const { data: studentIndex = [], isLoading: studentsLoading, isError: studentsError } = useQuery({
+    queryKey: ['global-search-students', user?.id],
+    enabled: open && isStaff,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, full_name, email')
+        .order('full_name');
+      if (error) throw error;
+      return data || [];
+    },
+  });
+
+  const students = useMemo(() => {
+    if (!isStaff || term.length < 2) return [];
+    const words = plain(term).split(/\s+/);
+    const starts = (name: string) => (plain(name).startsWith(words[0]) ? 0 : 1);
+    return studentIndex
+      .filter((s) => {
+        const text = `${plain(s.full_name)} ${plain(s.email)}`;
+        return words.every((word) => text.includes(word));
+      })
+      .sort((a, b) => starts(a.full_name || '') - starts(b.full_name || ''))
+      .slice(0, 8);
+  }, [studentIndex, term, isStaff]);
 
   const { data: results, isFetching } = useQuery({
-    queryKey: ['global-search', term, isStaff, user?.id],
+    queryKey: ['global-search', searchTerm, isStaff, user?.id],
     enabled,
     staleTime: 15_000,
     queryFn: async () => {
-      const like = `%${term}%`;
-
-      // Students (staff only) — search profiles by name or email.
-      const studentsPromise = isStaff
-        ? supabase
-            .from('profiles')
-            .select('id, full_name, email, photo_url')
-            .or(`full_name.ilike.${like},email.ilike.${like}`)
-            .limit(8)
-        : Promise.resolve({ data: [] as any[], error: null });
+      // Commas and parentheses would break the filter syntax.
+      const like = `%${searchTerm.replace(/[,()"\\]/g, ' ').trim()}%`;
 
       // Lessons — match notes / lesson_type. Staff searches all; students
       // only their own.
@@ -87,10 +118,10 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
       // deeply-recursive type for the conditional filter chain.
       let packagesQuery: any = supabase
         .from('class_packages')
-        .select('id, package_name, package_size, student_id, classes_remaining, is_active')
+        .select('id, package_name, package_size, student_id:user_id, classes_remaining, is_active')
         .ilike('package_name', like)
         .limit(6);
-      if (!isStaff && user?.id) packagesQuery = packagesQuery.eq('student_id', user.id);
+      if (!isStaff && user?.id) packagesQuery = packagesQuery.eq('user_id', user.id);
 
       // Videos / media — by title or category.
       let mediaQuery = supabase
@@ -101,15 +132,13 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
         .limit(6);
       if (!isStaff && user?.id) mediaQuery = mediaQuery.eq('student_id', user.id);
 
-      const [s, l, p, m] = await Promise.all([
-        studentsPromise,
+      const [l, p, m] = await Promise.all([
         lessonsQuery,
         packagesQuery,
         mediaQuery,
       ]);
 
       return {
-        students: (s.data as any[]) || [],
         lessons: (l.data as any[]) || [],
         packages: (p.data as any[]) || [],
         media: (m.data as any[]) || [],
@@ -137,12 +166,12 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
       ? undefined
       : { background: 'rgba(255,255,255,0.10)', border: '1px solid rgba(255,255,255,0.18)' };
 
-  const empty = !results || (
-    results.students.length === 0 &&
+  const waiting = term !== searchTerm || isFetching || studentsLoading;
+  const empty = students.length === 0 && (!results || (
     results.lessons.length === 0 &&
     results.packages.length === 0 &&
     results.media.length === 0
-  );
+  ));
 
   // Static page navigation index. Filtered client-side by the query.
   const pages = useMemo(() => {
@@ -208,27 +237,44 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
         <Search className={variant === 'icon' ? 'h-3.5 w-3.5' : 'h-4 w-4 text-ivory'} />
       </button>
 
-      <CommandDialog open={open} onOpenChange={(v) => (v ? setOpen(true) : close())}>
+      <CommandDialog open={open} onOpenChange={(v) => (v ? setOpen(true) : close())} shouldFilter={false}>
         <CommandInput
-          placeholder={isStaff ? 'Search students, lessons, packages, videos…' : 'Search your lessons, packages, videos…'}
+          placeholder={isStaff ? 'Search students, lessons…' : 'Search lessons, videos…'}
           value={q}
           onValueChange={setQ}
         />
         <CommandList>
           {term.length < 2 && (
-            <div className="py-6 text-center text-sm text-muted-foreground">
+            <div className="py-6 text-center text-sm text-[#F5F0E8]/70">
               Type at least 2 characters to search.
             </div>
           )}
 
-          {enabled && isFetching && (
-            <div className="py-6 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Searching…
-            </div>
+          {enabled && !waiting && empty && (
+            matchedPages.length === 0
+              ? <CommandEmpty>{studentsError ? 'Could not load students. Try again.' : 'No results found.'}</CommandEmpty>
+              : null
           )}
 
-          {enabled && !isFetching && empty && (
-            matchedPages.length === 0 ? <CommandEmpty>No results found.</CommandEmpty> : null
+          {students.length > 0 && (
+            <CommandGroup heading="Students">
+              {students.map((s) => (
+                <CommandItem
+                  key={`stu-${s.id}`}
+                  value={`student-${s.id}-${s.full_name || s.email}`}
+                  onSelect={() => go(`/admin/student/${s.id}`)}
+                  className="gap-2"
+                >
+                  <User className="h-4 w-4 text-[#8FC7A0]" />
+                  <div className="flex flex-col min-w-0">
+                    <span className="truncate">{s.full_name || s.email || 'Unnamed'}</span>
+                    {s.full_name && s.email && (
+                      <span className="text-xs text-[#F5F0E8]/70 truncate">{s.email}</span>
+                    )}
+                  </div>
+                </CommandItem>
+              ))}
+            </CommandGroup>
           )}
 
           {term.length >= 2 && matchedPages.length > 0 && (
@@ -242,28 +288,7 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
                 >
                   <ArrowRight className="h-4 w-4 text-[#F0C040]" />
                   <span className="truncate">{p.label}</span>
-                  <span className="ml-auto text-[10px] text-muted-foreground">{p.path}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          )}
-
-          {results && results.students.length > 0 && (
-            <CommandGroup heading="Students">
-              {results.students.map((s) => (
-                <CommandItem
-                  key={`stu-${s.id}`}
-                  value={`student-${s.id}-${s.full_name || s.email}`}
-                  onSelect={() => go(`/admin/student/${s.id}`)}
-                  className="gap-2"
-                >
-                  <User className="h-4 w-4 text-[#4a7c59]" />
-                  <div className="flex flex-col min-w-0">
-                    <span className="truncate">{s.full_name || s.email || 'Unnamed'}</span>
-                    {s.full_name && s.email && (
-                      <span className="text-xs text-muted-foreground truncate">{s.email}</span>
-                    )}
-                  </div>
+                  <span className="ml-auto text-[10px] text-[#F5F0E8]/70">{p.path}</span>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -280,11 +305,11 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
                   }
                   className="gap-2"
                 >
-                  <Calendar className="h-4 w-4 text-primary" />
+                  <Calendar className="h-4 w-4 text-[#8FC7A0]" />
                   <div className="flex flex-col min-w-0">
                     <span className="truncate">{l.lesson_type} · {l.lesson_date}</span>
                     {(l.coach_notes || l.student_notes) && (
-                      <span className="text-xs text-muted-foreground truncate">
+                      <span className="text-xs text-[#F5F0E8]/70 truncate">
                         {(l.coach_notes || l.student_notes || '').slice(0, 80)}
                       </span>
                     )}
@@ -308,7 +333,7 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
                   <PackageIcon className="h-4 w-4 text-[#F0C040]" />
                   <div className="flex flex-col min-w-0">
                     <span className="truncate">{p.package_name || `${p.package_size}-Lesson Package`}</span>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs text-[#F5F0E8]/70">
                       {p.classes_remaining ?? 0} left · {p.is_active ? 'Active' : 'Inactive'}
                     </span>
                   </div>
@@ -328,16 +353,21 @@ export function GlobalSearch({ variant = 'pill' }: GlobalSearchProps) {
                   }
                   className="gap-2"
                 >
-                  <VideoIcon className="h-4 w-4 text-accent" />
+                  <VideoIcon className="h-4 w-4 text-[#F0C040]" />
                   <div className="flex flex-col min-w-0">
                     <span className="truncate">{v.title || 'Untitled video'}</span>
                     {v.category && (
-                      <span className="text-xs text-muted-foreground truncate">{v.category}</span>
+                      <span className="text-xs text-[#F5F0E8]/70 truncate">{v.category}</span>
                     )}
                   </div>
                 </CommandItem>
               ))}
             </CommandGroup>
+          )}
+          {term.length >= 2 && waiting && (
+            <div className="py-3 flex items-center justify-center gap-2 text-sm text-[#F5F0E8]/70">
+              <Loader2 className="h-4 w-4 animate-spin" /> Searching…
+            </div>
           )}
         </CommandList>
       </CommandDialog>

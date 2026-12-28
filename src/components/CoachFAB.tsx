@@ -214,6 +214,11 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const refreshVideoLists = () => {
+    ['student-videos', 'student-family-videos', 'student-media', 'student-analysis-videos', 'student-lesson-videos', 'recent-videos']
+      .forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+  };
+
   const handleUpload = async () => {
     if (files.length === 0 || !user || !selectedStudentId) return;
     setUploading(true); setProgress(10);
@@ -284,33 +289,37 @@ export function CoachVideoUploadSheet({ open, onOpenChange, preselectedStudentId
             console.warn('Failed to create in-app notification:', notifErr);
           }
 
-          // Notify student via email (non-blocking)
-          try {
-            const { data: studentProfile } = await supabase
-              .from('profiles')
-              .select('email, full_name')
-              .eq('id', uploadTargetId)
-              .maybeSingle();
-            if (studentProfile?.email) {
-              await supabase.functions.invoke('send-notification-email', {
-                body: {
-                  to: studentProfile.email,
-                  studentName: studentProfile.full_name || 'there',
-                  videoTitle: files.length === 1 ? fileTitle : `${files.length} new files`,
-                  uploadedBy: 'coach',
-                  notificationType: 'video_uploaded',
-                },
-              });
+          // Notify student via email — runs on its own; the upload is already saved.
+          const notifyTargetId = uploadTargetId;
+          const videoTitle = files.length === 1 ? fileTitle : `${files.length} new files`;
+          void (async () => {
+            try {
+              const { data: studentProfile } = await supabase
+                .from('profiles')
+                .select('email, full_name')
+                .eq('id', notifyTargetId)
+                .maybeSingle();
+              if (studentProfile?.email) {
+                await supabase.functions.invoke('send-notification-email', {
+                  body: {
+                    to: studentProfile.email,
+                    studentName: studentProfile.full_name || 'there',
+                    videoTitle,
+                    uploadedBy: 'coach',
+                    notificationType: 'video_uploaded',
+                  },
+                });
+              }
+            } catch (emailErr) {
+              console.warn('Failed to send video upload email:', emailErr);
             }
-          } catch (emailErr) {
-            console.warn('Failed to send video upload email:', emailErr);
-          }
+          })();
         }
+        // Show each file in the student's profile as soon as it is saved.
+        refreshVideoLists();
       }
 
       setProgress(100);
-      queryClient.invalidateQueries({ queryKey: ['student-analysis-videos'] });
-      queryClient.invalidateQueries({ queryKey: ['student-lesson-videos'] });
       toast({ title: `${files.length} file${files.length !== 1 ? 's' : ''} uploaded successfully!` });
       onOpenChange(false);
       resetForm();

@@ -3,7 +3,8 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
+import { lazyPage } from "@/lib/lazyPage";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { DemoModeProvider } from "@/contexts/DemoModeContext";
 import { DemoModeBanner } from "@/components/DemoModeBanner";
@@ -24,71 +25,101 @@ import Auth from "./pages/Auth";
 import PublicLanding from "./pages/PublicLanding";
 import AuthCallback from "./pages/AuthCallback";
 import GoogleCalendarReturn from "./pages/oauth/GoogleCalendarReturn";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
-import StudentDashboard from "./pages/StudentDashboard";
-import StudentOnboarding from "./pages/StudentOnboarding";
-import StudentProfile from "./pages/StudentProfile";
-import StudentCalendarConnect from "./pages/StudentCalendarConnect";
-import StudentSettings from "./pages/StudentSettings";
-import StudentDrills from "./pages/StudentDrills";
-import StudentLessons from "./pages/StudentLessons";
-import StudentVideos from "./pages/StudentVideos";
-import StudentAiCoach from "./pages/StudentAiCoach";
-import StudentHighlights from "./pages/StudentHighlights";
-import FamilyChildView from "./pages/FamilyChildView";
-import StudentFamily from "./pages/StudentFamily";
-import StudentRanking from "./pages/StudentRanking";
-import AdminRanking from "./pages/AdminRanking";
-import VideoUpload from "./pages/VideoUpload";
-import PlanSelectionPage from "./pages/PlanSelectionPage";
-import StudentFixedSchedule from "./pages/StudentFixedSchedule";
-import AdminFixedSchedule from "./pages/AdminFixedSchedule";
-import AdminAvailability from "./pages/AdminAvailability";
-import ProZone from "./pages/ProZone";
 import { ProZoneGate } from "./components/ProZoneGate";
-import ProZoneCategory from "./pages/ProZoneCategory";
-import ProZoneStats from "./pages/ProZoneStats";
-import CompareSwings from "./pages/CompareSwings";
-import ProZoneSwingAnalysis from "./pages/ProZoneSwingAnalysis";
-import AdminProZone from "./pages/AdminProZone";
-import AdminFamily from "./pages/AdminFamily";
-import AdminFamilyPreview from "./pages/AdminFamilyPreview";
-import AdminDashboard from "./pages/AdminDashboard";
-import AdminStudentDetail from "./pages/AdminStudentDetail";
-import AdminUploadVideo from "./pages/AdminUploadVideo";
-import AdminStudents from "./pages/AdminStudents";
-import AdminStudentPreview from "./pages/AdminStudentPreview";
-import AdminCoachPreview from "./pages/AdminCoachPreview";
-import AdminLessons from "./pages/AdminLessons";
-import AdminCalendar from "./pages/AdminCalendar";
-import AdminAnalysisRequests from "./pages/AdminAnalysisRequests";
-import CoachInbox from "./pages/CoachInbox";
-import AdminRevenue from "./pages/AdminRevenue";
-import AdminBulkImport from "./pages/AdminBulkImport";
-import AdminMergeStudents from "./pages/AdminMergeStudents";
-import AdminBulkPackageFix from "./pages/AdminBulkPackageFix";
-import AdminSettings, { AdminPlansBillingPage, AdminLessonPricingPage, AdminGamificationPage } from "./pages/AdminSettings";
-import CoachProfile from "./pages/CoachProfile";
-import AdminEmailDomain from "./pages/AdminEmailDomain";
-import AdminInviteCodes from "./pages/AdminInviteCodes";
-import { CoachGoogleCalendarPage, StaffStripePage, OwnerIntegrationsPage } from "./pages/AdminIntegrations";
-import Notifications from "./pages/Notifications";
-import AdminStripePayments from "./pages/AdminStripePayments";
-import AdminSubscribers from "./pages/AdminSubscribers";
-import AdminStaff from "./pages/AdminStaff";
-import AdminCoaches from "./pages/AdminCoaches";
-import StaffMenu from "./pages/StaffMenu";
-import PaymentSuccess from "./pages/PaymentSuccess";
-import AnalysisLink from "./pages/AnalysisLink";
-import NotFound from "./pages/NotFound";
-import NotAuthorized from "./pages/NotAuthorized";
-import SharedVideo from "./pages/SharedVideo";
-import ConfirmAttendance from "./pages/ConfirmAttendance";
-import PrivacyPolicy from "./pages/PrivacyPolicy";
 import { useAuth } from "@/contexts/AuthContext";
 import { getStaffLandingRoute } from "@/lib/staffLanding";
 import { Loader2 } from "lucide-react";
+
+// Each page downloads only when it is opened.
+const ForgotPassword = lazyPage(() => import("./pages/ForgotPassword"));
+const ResetPassword = lazyPage(() => import("./pages/ResetPassword"));
+const StudentDashboard = lazyPage(() => import("./pages/StudentDashboard"));
+const StudentOnboarding = lazyPage(() => import("./pages/StudentOnboarding"));
+const StudentProfile = lazyPage(() => import("./pages/StudentProfile"));
+const StudentCalendarConnect = lazyPage(() => import("./pages/StudentCalendarConnect"));
+const StudentSettings = lazyPage(() => import("./pages/StudentSettings"));
+const StudentDrills = lazyPage(() => import("./pages/StudentDrills"));
+const StudentLessons = lazyPage(() => import("./pages/StudentLessons"));
+const StudentVideos = lazyPage(() => import("./pages/StudentVideos"));
+const StudentAiCoach = lazyPage(() => import("./pages/StudentAiCoach"));
+const StudentHighlights = lazyPage(() => import("./pages/StudentHighlights"));
+const FamilyChildView = lazyPage(() => import("./pages/FamilyChildView"));
+const StudentFamily = lazyPage(() => import("./pages/StudentFamily"));
+const StudentRanking = lazyPage(() => import("./pages/StudentRanking"));
+const AdminRanking = lazyPage(() => import("./pages/AdminRanking"));
+const VideoUpload = lazyPage(() => import("./pages/VideoUpload"));
+const PlanSelectionPage = lazyPage(() => import("./pages/PlanSelectionPage"));
+const StudentFixedSchedule = lazyPage(() => import("./pages/StudentFixedSchedule"));
+const AdminFixedSchedule = lazyPage(() => import("./pages/AdminFixedSchedule"));
+const AdminAvailability = lazyPage(() => import("./pages/AdminAvailability"));
+const ProZone = lazyPage(() => import("./pages/ProZone"));
+const ProZoneCategory = lazyPage(() => import("./pages/ProZoneCategory"));
+const ProZoneStats = lazyPage(() => import("./pages/ProZoneStats"));
+const CompareSwings = lazyPage(() => import("./pages/CompareSwings"));
+const ProZoneSwingAnalysis = lazyPage(() => import("./pages/ProZoneSwingAnalysis"));
+const AdminProZone = lazyPage(() => import("./pages/AdminProZone"));
+const AdminFamily = lazyPage(() => import("./pages/AdminFamily"));
+const AdminFamilyPreview = lazyPage(() => import("./pages/AdminFamilyPreview"));
+const AdminDashboard = lazyPage(() => import("./pages/AdminDashboard"));
+const AdminStudentDetail = lazyPage(() => import("./pages/AdminStudentDetail"));
+const AdminUploadVideo = lazyPage(() => import("./pages/AdminUploadVideo"));
+const AdminStudents = lazyPage(() => import("./pages/AdminStudents"));
+const AdminStudentPreview = lazyPage(() => import("./pages/AdminStudentPreview"));
+const AdminCoachPreview = lazyPage(() => import("./pages/AdminCoachPreview"));
+const AdminLessons = lazyPage(() => import("./pages/AdminLessons"));
+const AdminCalendar = lazyPage(() => import("./pages/AdminCalendar"));
+const AdminAnalysisRequests = lazyPage(() => import("./pages/AdminAnalysisRequests"));
+const CoachInbox = lazyPage(() => import("./pages/CoachInbox"));
+const AdminRevenue = lazyPage(() => import("./pages/AdminRevenue"));
+const AdminBulkImport = lazyPage(() => import("./pages/AdminBulkImport"));
+const AdminMergeStudents = lazyPage(() => import("./pages/AdminMergeStudents"));
+const AdminBulkPackageFix = lazyPage(() => import("./pages/AdminBulkPackageFix"));
+const AdminSettings = lazyPage(() => import("./pages/AdminSettings"));
+const AdminPlansBillingPage = lazyPage(() => import("./pages/AdminSettings").then((m) => ({ default: m.AdminPlansBillingPage })));
+const AdminLessonPricingPage = lazyPage(() => import("./pages/AdminSettings").then((m) => ({ default: m.AdminLessonPricingPage })));
+const AdminGamificationPage = lazyPage(() => import("./pages/AdminSettings").then((m) => ({ default: m.AdminGamificationPage })));
+const CoachProfile = lazyPage(() => import("./pages/CoachProfile"));
+const AdminEmailDomain = lazyPage(() => import("./pages/AdminEmailDomain"));
+const AdminInviteCodes = lazyPage(() => import("./pages/AdminInviteCodes"));
+const CoachGoogleCalendarPage = lazyPage(() => import("./pages/AdminIntegrations").then((m) => ({ default: m.CoachGoogleCalendarPage })));
+const StaffStripePage = lazyPage(() => import("./pages/AdminIntegrations").then((m) => ({ default: m.StaffStripePage })));
+const OwnerIntegrationsPage = lazyPage(() => import("./pages/AdminIntegrations").then((m) => ({ default: m.OwnerIntegrationsPage })));
+const Notifications = lazyPage(() => import("./pages/Notifications"));
+const AdminStripePayments = lazyPage(() => import("./pages/AdminStripePayments"));
+const AdminSubscribers = lazyPage(() => import("./pages/AdminSubscribers"));
+const AdminStaff = lazyPage(() => import("./pages/AdminStaff"));
+const AdminCoaches = lazyPage(() => import("./pages/AdminCoaches"));
+const StaffMenu = lazyPage(() => import("./pages/StaffMenu"));
+const PaymentSuccess = lazyPage(() => import("./pages/PaymentSuccess"));
+const AnalysisLink = lazyPage(() => import("./pages/AnalysisLink"));
+const NotFound = lazyPage(() => import("./pages/NotFound"));
+const NotAuthorized = lazyPage(() => import("./pages/NotAuthorized"));
+const SharedVideo = lazyPage(() => import("./pages/SharedVideo"));
+const ConfirmAttendance = lazyPage(() => import("./pages/ConfirmAttendance"));
+const PrivacyPolicy = lazyPage(() => import("./pages/PrivacyPolicy"));
+
+const PageLoader = () => (
+  <div className="flex items-center justify-center min-h-screen">
+    <Loader2 className="h-8 w-8 animate-spin text-primary" />
+  </div>
+);
+
+/** Once a coach is in, fetch the pages they open most so navigation is instant. */
+const PrefetchCoachPages = () => {
+  const { role } = useAuth();
+  useEffect(() => {
+    if (role !== 'admin' && role !== 'coach') return;
+    const timer = window.setTimeout(() => {
+      [
+        () => import("./pages/AdminStudentDetail"),
+        () => import("./pages/AdminStudents"),
+        () => import("./pages/AdminCalendar"),
+      ].forEach((load) => load().catch(() => {}));
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [role]);
+  return null;
+};
 
 const queryClient = new QueryClient();
 
@@ -153,6 +184,8 @@ const App = () => (
           <CoachDesktopSidebar />
           <GuidedTour />
           <StaffUtilityBar />
+          <PrefetchCoachPages />
+          <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={<RoleHome />} />
             <Route path="/auth" element={<Auth />} />
@@ -475,6 +508,7 @@ const App = () => (
             {/* Catch-all */}
             <Route path="*" element={<NotFound />} />
             </Routes>
+          </Suspense>
           </DemoModeProvider>
           </AuthProvider>
         </BrowserRouter>
