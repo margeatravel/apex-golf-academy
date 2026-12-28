@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import flyerUrl from '@/assets/marketing/lesson-pricing-flyer.jpg';
+import { PRO_BASE_MONTHS, PRO_PRICE_STEPS, PRO_STEP_MONTHS } from './proPriceSteps';
 import friendsFamilyFlyerUrl from '@/assets/marketing/lesson-pricing-flyer-ff.jpg';
 
 export interface LessonPricingPdfData {
@@ -11,6 +12,8 @@ export interface LessonPricingPdfData {
 // The flyer artwork is Santiago's own design with only the numbers removed.
 // Its labels ("10 CLASES"…) are part of the image, so these sizes are fixed.
 const PAGE: [number, number] = [578.88, 800.16];
+// The Friends and Family artwork has room below for the Pro explanation.
+const FF_PAGE: [number, number] = [578.88, 953.76];
 const PACKAGE_ROWS = [
   { lessons: 10, top: 1785, each: 1868 },
   { lessons: 20, top: 1975, each: 2058 },
@@ -43,9 +46,16 @@ export async function createLessonPricingPdf(pricing: LessonPricingPdfData, vari
   if (!response.ok) throw new Error(`flyer ${response.status}`);
   const artwork = new Uint8Array(await response.arrayBuffer());
 
-  const doc = new jsPDF({ unit: 'pt', format: PAGE });
+  const proOffers = [
+    { name: '1 clase', price: pricing.individual_price, pro: pricing.pro_individual_price },
+    ...pricing.packages.map(pkg => ({ name: `${pkg.lessons} clases`, price: pkg.price, pro: pkg.pro_price })),
+  ].filter(offer => offer.pro > 0);
+  // Without Pro prices there is nothing to explain: the page ends at the flyer.
+  const explainPro = !!variant && proOffers.length > 0;
+  const page = explainPro ? FF_PAGE : PAGE;
+  const doc = new jsPDF({ unit: 'pt', format: page });
   doc.setProperties({ title: variant?.title ?? 'Margea Golf Academy - Precios de clases' });
-  doc.addImage(artwork, 'JPEG', 0, 0, PAGE[0], PAGE[1]);
+  doc.addImage(artwork, 'JPEG', 0, 0, PAGE[0], variant ? FF_PAGE[1] : PAGE[1]);
 
   if (variant) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
@@ -73,5 +83,37 @@ export async function createLessonPricingPdf(pricing: LessonPricingPdfData, vari
     doc.setFontSize(7.5);
     doc.text(`${money(pkg.price / lessons)} C/U`, EACH_X, (each + 25) * PX, { align: 'center' });
   });
+
+  if (explainPro) {
+    const x = 32.5, top = 803, w = page[0] - 65, h = 128;
+    const first = PRO_PRICE_STEPS[0], floor = PRO_PRICE_STEPS[PRO_PRICE_STEPS.length - 1];
+    doc.setDrawColor(...GOLD); doc.setLineWidth(0.8);
+    doc.roundedRect(x, top, w, h, 6, 6, 'S');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(240, 192, 64);
+    doc.text('¿CÓMO FUNCIONA LA SUSCRIPCIÓN PRO?', x + 16, top + 21);
+    const special = proOffers.length === 1
+      ? `${proOffers[0].name}: ${money(proOffers[0].pro)} MXN en lugar de ${money(proOffers[0].price)} MXN.`
+      : `${proOffers.map(offer => `${offer.name} ${money(offer.pro)}`).join('  ·  ')} (MXN).`;
+    const steps: [string, string][] = [
+      ['1', 'Te suscribes al plan Pro en margeagolfacademy.com.'],
+      ['2', `Obtienes tu precio especial de ${special}`],
+      ['3', `La mensualidad es de ${money(first)} MXN los primeros ${PRO_BASE_MONTHS} meses y baja ${money(first - PRO_PRICE_STEPS[1])} cada ${PRO_STEP_MONTHS} meses hasta ${money(floor)} MXN.`],
+    ];
+    steps.forEach(([n, text], i) => {
+      const y = top + 42 + i * 19;
+      doc.setFillColor(240, 192, 64); doc.circle(x + 22, y - 3, 6.5, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(27, 58, 44);
+      doc.text(n, x + 22, y - 0.2, { align: 'center' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.2); doc.setTextColor(...WHITE);
+      const maxWidth = w - 51; // long lists shrink instead of leaving the box
+      doc.setFontSize(Math.min(9.2, (9.2 * maxWidth) / doc.getTextWidth(text)));
+      doc.text(text, x + 35, y);
+    });
+    doc.setDrawColor(...GOLD); doc.setLineWidth(0.3); doc.line(x + 16, top + 93, x + w - 16, top + 93);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.6); doc.setTextColor(240, 192, 64);
+    doc.text('También incluye:', x + 16, top + 110);
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(...WHITE);
+    doc.text('análisis de swing cada mes  ·  Pro Zone completa  ·  acceso prioritario a horarios', x + 92, top + 110);
+  }
   return doc.output('blob');
 }

@@ -18,7 +18,7 @@ const EMPTY: Prices = { friends_family: {}, friends_family_pro: {} };
 const label = (size: Size) => (size === '1' ? '1 clase' : `${size} clases`);
 const money = (n?: number) => (n ? `$${n.toLocaleString('en-US')} MXN` : 'Sin precio');
 
-/** Private price list: regular and Pro price per size, edited together, one PDF. */
+/** Private price list, regular and Pro prices edited together, one PDF. */
 export function FriendsFamilyPricing({ userId }: { userId: string }) {
   const qc = useQueryClient();
   const key = ['private-lesson-pricing', userId];
@@ -36,7 +36,8 @@ export function FriendsFamilyPricing({ userId }: { userId: string }) {
     },
   });
   const prices = useMemo<Prices>(() => data ?? EMPTY, [data]);
-  const complete = !isLoading && !isError && KINDS.every((k) => SIZES.every((s) => Number(prices[k][s]) > 0));
+  // Pro prices are optional: the PDF only shows the ones he filled in.
+  const complete = !isLoading && !isError && SIZES.every((s) => Number(prices.friends_family[s]) > 0);
 
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -92,8 +93,8 @@ export function FriendsFamilyPricing({ userId }: { userId: string }) {
         createLessonPricingPdf(
           {
             individual_price: regular['1']!,
-            pro_individual_price: pro['1']!,
-            packages: (['10', '20', '30'] as const).map((s) => ({ lessons: Number(s), price: regular[s]!, pro_price: pro[s]! })),
+            pro_individual_price: pro['1'] ?? 0,
+            packages: (['10', '20', '30'] as const).map((s) => ({ lessons: Number(s), price: regular[s]!, pro_price: pro[s] ?? 0 })),
           },
           { badge: 'FRIENDS AND FAMILY', title: 'Margea Golf Academy - Friends and Family' },
         ))
@@ -104,7 +105,7 @@ export function FriendsFamilyPricing({ userId }: { userId: string }) {
 
   const download = async () => {
     if (!complete) {
-      toast.error('Primero pon todos los precios');
+      toast.error('Primero pon los 4 precios normales');
       startEditing();
       return;
     }
@@ -175,7 +176,7 @@ export function FriendsFamilyPricing({ userId }: { userId: string }) {
                     <p className="mb-2 text-sm font-semibold" style={{ color: '#F5F0E8' }}>{label(s)}</p>
                     <div className="grid grid-cols-2 gap-3">
                       {field('friends_family', s, 'Normal', '#E8D5B0')}
-                      {field('friends_family_pro', s, 'Con plan Pro', '#D9AA42')}
+                      {field('friends_family_pro', s, 'Con plan Pro (opcional)', '#D9AA42')}
                     </div>
                   </>
                 ) : (
@@ -184,10 +185,10 @@ export function FriendsFamilyPricing({ userId }: { userId: string }) {
                       <span className="text-sm font-semibold" style={{ color: '#F5F0E8' }}>{label(s)}</span>
                       <span className="text-sm font-bold" style={{ color: '#E8D5B0' }}>{money(prices.friends_family[s])}</span>
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-3 text-xs font-medium" style={{ color: '#D9AA42' }}>
+                    {prices.friends_family_pro[s] && <div className="mt-1 flex items-center justify-between gap-3 text-xs font-medium" style={{ color: '#D9AA42' }}>
                       <span className="inline-flex items-center gap-1"><Crown className="h-3 w-3" /> Con plan Pro</span>
                       <span>{money(prices.friends_family_pro[s])}</span>
-                    </div>
+                    </div>}
                   </>
                 )}
               </div>
