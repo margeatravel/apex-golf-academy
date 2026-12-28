@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Menu, X, Users, Calendar, BarChart3, User, LogOut, UserCog, GraduationCap, BookOpen, CircleDot, CreditCard, DollarSign, Upload, LinkIcon, Settings, Sparkles, Star, ShieldCheck, Trophy, Medal, Hash, Copy, Check, Loader2, Share2 } from 'lucide-react';
+import { Menu, X, Users, Calendar, BarChart3, User, LogOut, UserCog, GraduationCap, BookOpen, CircleDot, CreditCard, DollarSign, Upload, LinkIcon, Settings, Sparkles, Star, ShieldCheck, Trophy, Medal, Hash, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Separator } from '@/components/ui/separator';
@@ -10,15 +10,14 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { replayTour } from '@/components/GuidedTour';
 import { InviteFriendModal } from '@/components/InviteFriendModal';
+import { useCoachShare } from '@/hooks/useCoachShare';
 import { useStudentNavEntries } from '@/hooks/useStudentNavEntries';
 import { getTierTheme } from '@/lib/tierTheme';
 import { supabase } from '@/integrations/supabase/client';
 import { useDemoMode } from '@/contexts/DemoModeContext';
-import { demoCoachProfile, demoCoachCode, demoAccessCode } from '@/data/demoData';
+import { demoCoachProfile } from '@/data/demoData';
 import ApexBrand from '@/components/ApexBrand';
 import { Inbox } from 'lucide-react';
-
-const STUDENT_SITE_URL = 'https://margeagolfacademy.com';
 
 interface MobileMenuProps {
   isCoach: boolean;
@@ -51,15 +50,10 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
   const canSettings = can('settings');
   const canStudentFacingProZone = hasPermission('pro_zone');
   const [previewExpanded, setPreviewExpanded] = useState(false);
-  const [coachCode, setCoachCode] = useState<string | null>(isDemoMode ? demoCoachCode : null);
-  const [mintingCode, setMintingCode] = useState(false);
-  const [codeJustCopied, setCodeJustCopied] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [accessCode, setAccessCode] = useState<string | null>(isDemoMode ? demoAccessCode : null);
-  const [mintingAccess, setMintingAccess] = useState(false);
-  const [accessJustCopied, setAccessJustCopied] = useState(false);
-  // Which kind of share link is currently open in the modal. `null` = closed.
-  const [shareModalPurpose, setShareModalPurpose] = useState<'coach_code' | 'access_link' | null>(null);
+  const { handleCopyStudentSite, openShareModal, inviteModalProps } = useCoachShare(
+    isOpen && currentView === 'coach',
+    () => setIsOpen(false),
+  );
   // Whether the consolidated "Share" row is expanded to show its 3 targets.
   const [shareExpanded, setShareExpanded] = useState(false);
 
@@ -69,137 +63,6 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
   // Tier theme: the student drawer matches the desktop sidebar exactly
   // (plan-based background + border). Coach view keeps its solid fallback.
   const { navBg: tierNavBg, border: tierBorder } = getTierTheme(effectivePlan);
-
-  // Pre-fetch the coach's existing reusable invite code so it's visible
-  // beside the row instead of needing two clicks.
-  useEffect(() => {
-    if (isDemoMode) return;
-    // Both owners (admin) and partner coaches (coach role) have a personal
-    // reusable coach code — prefetch it for either.
-    if (!isOpen || !(isAdmin || isCoachRole) || currentView !== 'coach' || coachCode || !user) return;
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase
-        .from('student_invites')
-        .select('code')
-        .eq('inviter_id', user.id)
-        .eq('is_reusable', true)
-        .eq('inviter_is_coach', true)
-        .is('assigned_coach_id', null)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (!cancelled && data?.code) setCoachCode(data.code);
-    })();
-    return () => { cancelled = true; };
-  }, [isOpen, isAdmin, isCoachRole, currentView, coachCode, user, isDemoMode]);
-
-  // Pre-fetch the latest reusable "access link" (no coach assigned) so it
-  // shows in the Share section without needing two clicks. Owner uses this
-  // to invite students who don't train with them.
-  useEffect(() => {
-    if (isDemoMode) return;
-    if (!isOpen || !isAdmin || currentView !== 'coach' || accessCode || !user) return;
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase
-        .from('student_invites')
-        .select('code')
-        .eq('inviter_id', user.id)
-        .eq('is_reusable', true)
-        .is('assigned_coach_id', null)
-        .eq('inviter_is_coach', false)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (!cancelled && data?.code) setAccessCode(data.code);
-    })();
-    return () => { cancelled = true; };
-  }, [isOpen, isAdmin, currentView, accessCode, user, isDemoMode]);
-
-  const ensureCoachCode = async (): Promise<string | null> => {
-    if (coachCode) return coachCode;
-    setMintingCode(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('create-invite', {
-        body: { purpose: 'coach_code' },
-      });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      const code = data?.code || data?.invite?.code || null;
-      if (code) setCoachCode(code);
-      return code;
-    } catch (err: any) {
-      toast.error(err.message || 'Could not generate coach code');
-      return null;
-    } finally {
-      setMintingCode(false);
-    }
-  };
-
-  const handleCopyStudentSite = async () => {
-    // Build the welcome message (intro + coach code + plain Margea link).
-    const who = profile?.full_name?.split(' ')[0] || 'Tu coach';
-    const buildMessage = (code: string | null) => {
-      const url = STUDENT_SITE_URL;
-      return code
-        ? `¡Hola! ${who} te invita a unirte a Margea Golf Academy ⛳ — sigue tus clases, videos de swing y tips de pro.\n\n` +
-          `1. Crea tu cuenta aquí: ${url}\n` +
-          `2. Código de coach: ${code}`
-        : `¡Hola! Únete a Margea Golf Academy ⛳\n${url}`;
-    };
-    const codePromise: Promise<string | null> = isDemoMode
-      ? Promise.resolve(demoCoachCode)
-      : coachCode ? Promise.resolve(coachCode) : ensureCoachCode();
-
-    // Copy within the same tap (iOS requires the user gesture); ClipboardItem
-    // accepts a promise so the code can still be minted in the background.
-    let copied = false;
-    try {
-      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-        const blob = codePromise.then((c) => new Blob([buildMessage(c)], { type: 'text/plain' }));
-        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
-        copied = true;
-      }
-    } catch { /* fall through */ }
-    const message = buildMessage(await codePromise);
-    if (!copied) {
-      try { await navigator.clipboard.writeText(message); copied = true; } catch { /* ignore */ }
-    }
-    setIsOpen(false);
-    if (copied) toast.success('Mensaje de invitación copiado');
-    else toast.error('No se pudo copiar el mensaje');
-  };
-
-  const openShareModal = (purpose: 'coach_code' | 'access_link') => {
-    setIsOpen(false);
-    setShareModalPurpose(purpose);
-    // Wait for the side sheet's close animation so the dialog overlay
-    // doesn't fight with the sheet's pointer-events lock on mobile.
-    setTimeout(() => setInviteOpen(true), 250);
-  };
-
-  const ensureAccessCode = async (): Promise<string | null> => {
-    if (accessCode) return accessCode;
-    setMintingAccess(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('create-invite', {
-        body: { purpose: 'access_link' },
-      });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      const code = data?.code || data?.invite?.code || null;
-      if (code) setAccessCode(code);
-      return code;
-    } catch (err: any) {
-      toast.error(err.message || 'Could not generate access code');
-      return null;
-    } finally {
-      setMintingAccess(false);
-    }
-  };
-
-
 
   const handleReplayTour = async () => {
     if (!user) return;
@@ -297,7 +160,14 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
         <nav className="flex flex-col py-2 overflow-y-auto flex-1 min-h-0">
           {currentView === 'coach' ? (
             <>
-              {(isAdmin || isCoachRole) && <Button variant="ghost" onClick={() => handleNavigation('/admin/inbox')} className={`flex items-center justify-start gap-3 ${coachNavRowH} px-5 rounded-none text-foreground`}><Inbox className="h-5 w-5 text-accent" /><span>{language === 'es' ? 'Bandeja de entrada' : 'Inbox'}</span></Button>}
+              {(isAdmin || isCoachRole) && <Button variant="ghost" onClick={() => handleNavigation('/admin/inbox')} className={`coach-menu-dup flex items-center justify-start gap-3 ${coachNavRowH} px-5 rounded-none text-foreground`}><Inbox className="h-5 w-5 text-accent" /><span>{language === 'es' ? 'Bandeja de entrada' : 'Inbox'}</span></Button>}
+              {/* Desktop only: phones have Subscribers in CoachBottomNav. */}
+              {(isAdmin || isCoachRole) && (
+                <button onClick={() => handleNavigation('/admin/subscribers')} className={`hidden lg:flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
+                  <UserCog className="h-5 w-5 text-ivory/50" />
+                  <span className="font-medium">{t('admin.navSubscribers')}</span>
+                </button>
+              )}
               {canLessons && (
                 <button onClick={() => handleNavigation('/admin/fixed-schedule')} className={`flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
                   <Calendar className="h-5 w-5 text-ivory/50" />
@@ -313,7 +183,7 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
               {isAdmin && (
                 <button
                   onClick={() => handleNavigation('/admin/coaches')}
-                  className="flex items-center gap-3 h-12 px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors"
+                  className="coach-menu-dup flex items-center gap-3 h-12 px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors"
                 >
                   <ShieldCheck className="h-5 w-5 text-gold-accent" />
                   <span className="font-medium">{t('nav.coachAccess')}</span>
@@ -322,7 +192,7 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
               {isAdmin && (
                 <button
                   onClick={() => handleNavigation('/admin/staff')}
-                  className="flex items-center gap-3 h-12 px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors"
+                  className="coach-menu-dup flex items-center gap-3 h-12 px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors"
                 >
                   <ShieldCheck className="h-5 w-5 text-ivory/50" />
                   <span className="font-medium">{t('nav.staffAccess')}</span>
@@ -330,27 +200,27 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
               )}
               {canSettings && (
                 <>
-                  <button onClick={() => handleNavigation('/admin/settings')} className={`flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
+                  <button onClick={() => handleNavigation('/admin/settings')} className={`coach-menu-dup flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
                     <Settings className="h-5 w-5 text-ivory/50" />
                     <span className="font-medium">{t('nav.settings')}</span>
                   </button>
                   {isCoachRole && !isAdmin && (
-                    <button onClick={() => handleNavigation('/admin/integrations/google-calendar')} className={`flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
+                    <button onClick={() => handleNavigation('/admin/integrations/google-calendar')} className={`coach-menu-dup flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
                       <LinkIcon className="h-5 w-5 text-ivory/50" />
                       <span className="font-medium">Google Calendar &amp; Stripe</span>
                     </button>
                   )}
                   {isAdmin && (
-                    <button onClick={() => handleNavigation('/admin/integrations')} className="flex items-center gap-3 h-12 px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors">
+                    <button onClick={() => handleNavigation('/admin/integrations')} className="coach-menu-dup flex items-center gap-3 h-12 px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors">
                       <LinkIcon className="h-5 w-5 text-ivory/50" />
                       <span className="font-medium">Google Calendar &amp; Stripe</span>
                     </button>
                   )}
-                  <button onClick={() => handleNavigation('/admin/plans-billing')} className={`flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
+                  <button onClick={() => handleNavigation('/admin/plans-billing')} className={`coach-menu-dup flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
                     <CreditCard className="h-5 w-5 text-ivory/50" />
                     <span className="font-medium">{t('nav.plansAndBilling')}</span>
                   </button>
-                  <button onClick={() => handleNavigation('/admin/pricing')} className={`flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
+                  <button onClick={() => handleNavigation('/admin/pricing')} className={`coach-menu-dup flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
                     <BookOpen className="h-5 w-5 text-ivory/50" />
                     <span className="font-medium">{t('nav.lessonPackagePricing')}</span>
                   </button>
@@ -375,11 +245,11 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
               )}
               {(isAdmin || isCoachRole) && (
                 <>
-                  <Separator className="my-2 bg-white/10" />
+                  <Separator className="my-2 bg-white/10 coach-menu-dup" />
                   {/* Consolidated Share entry — opens a target picker; each target
                       still supports WhatsApp (Web Share API for site link,
                       InviteFriendModal for coach code / access code). */}
-                  <div>
+                  <div className="coach-menu-dup">
                     <button
                       onClick={() => setShareExpanded((v) => !v)}
                       className="flex items-center gap-3 h-12 px-5 text-left text-ivory/85 hover:text-ivory hover:bg-white/10 transition-colors w-full"
@@ -407,12 +277,9 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
                         {isAdmin && (
                           <button
                             onClick={() => { setShareExpanded(false); openShareModal('access_link'); }}
-                            disabled={mintingAccess}
                             className="flex items-center gap-2 w-full text-left px-3 py-2 rounded-md text-sm text-ivory/80 hover:text-ivory hover:bg-white/10 disabled:opacity-60"
                           >
-                            {mintingAccess
-                              ? <Loader2 className="h-4 w-4 animate-spin text-ivory/50" />
-                              : <Hash className="h-4 w-4 text-gold-accent" />}
+                            <Hash className="h-4 w-4 text-gold-accent" />
                             <span>{t('nav.shareAccessCode')}</span>
                           </button>
                         )}
@@ -502,16 +369,7 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
         </nav>
       </SheetContent>
       {currentView === 'coach' && isAdmin && (
-        <InviteFriendModal
-          open={inviteOpen}
-          onOpenChange={(o) => {
-            setInviteOpen(o);
-            if (!o) setShareModalPurpose(null);
-          }}
-          inviterName={profile?.full_name ?? null}
-          purpose={shareModalPurpose ?? 'coach_code'}
-          prefetchedCode={shareModalPurpose === 'access_link' ? accessCode : coachCode}
-        />
+        <InviteFriendModal {...inviteModalProps} />
       )}
     </Sheet>
   );

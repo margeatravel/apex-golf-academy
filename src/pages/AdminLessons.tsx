@@ -48,18 +48,21 @@ export default function AdminLessons() {
   const { t, language } = useLanguage();
   const { isOwner, studentIds } = useAssignedStudentIds();
   const scopeKey = isOwner ? 'all' : `coach:${(studentIds ?? []).slice().sort().join(',')}`;
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const tabFromUrl = searchParams.get('tab') as TabValue | null;
   const sectionFromUrl = searchParams.get('section') as SectionValue | null;
   const [activeTab, setActiveTab] = useState<TabValue>(tabFromUrl && ['all', 'today', 'upcoming', 'completed', 'no_show', 'recurring'].includes(tabFromUrl) ? tabFromUrl : 'all');
-  const [activeSection, setActiveSection] = useState<SectionValue>(
-    sectionFromUrl === 'packages' ? 'packages'
-      : sectionFromUrl === 'subscribers' ? 'subscribers'
-      : sectionFromUrl === 'recurring' ? 'recurring'
-      : sectionFromUrl === 'imported' ? 'imported'
-      : sectionFromUrl === 'calendar' ? 'calendar'
-      : 'lessons'
-  );
+  // The section lives in the URL so the side menu (Recurring / Live Calendar)
+  // can switch it, and highlight it, while this page is already open.
+  const activeSection: SectionValue =
+    sectionFromUrl && ['packages', 'subscribers', 'recurring', 'imported', 'calendar'].includes(sectionFromUrl) ? sectionFromUrl : 'lessons';
+  const setActiveSection = (section: SectionValue) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (section === 'lessons') next.delete('section');
+      else next.set('section', section);
+      return next;
+    }, { replace: true });
   const [selectedLessons, setSelectedLessons] = useState<Set<string>>(new Set());
   const [isDeletingLessons, setIsDeletingLessons] = useState(false);
   const [editingLesson, setEditingLesson] = useState<any | null>(null);

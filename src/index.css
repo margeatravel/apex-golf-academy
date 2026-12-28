@@ -783,6 +783,10 @@
   body.coach-desktop-nav .coach-header-brand {
     display: none;
   }
+  /* Hamburger rows already listed in the side menu. */
+  body.coach-desktop-nav .coach-menu-dup {
+    display: none;
+  }
 }
 
 input[type="date"], input[type="datetime-local"], input[type="month"] { color-scheme: dark; }
