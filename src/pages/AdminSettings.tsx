@@ -16,6 +16,7 @@ import {
 import { fmtMXNStr } from '@/lib/formatCurrency';
 import { copyTextToClipboard } from '@/lib/copyToClipboard';
 import { deliverClientPlansPdf } from '@/lib/clientPlansPdf';
+import { FriendsFamilyPricing } from '@/components/admin/FriendsFamilyPricing';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -2315,6 +2316,13 @@ export function AdminLessonPricingPage() {
                 ? <LessonPricingPdfButton pricing={ownPricingRow as LessonPricingData} refreshing={pricingRefreshing} />
                 : undefined}
             />
+          )}
+          {/* Own table, never shown to students and never used for checkout. */}
+          {role === 'admin' && userId && !isDemoModeActive() && (
+            <>
+              <FriendsFamilyPricing userId={userId} kind="friends_family" />
+              <FriendsFamilyPricing userId={userId} kind="friends_family_pro" />
+            </>
           )}
         </>
       )}

@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import flyerUrl from '@/assets/marketing/lesson-pricing-flyer.jpg';
+import friendsFamilyFlyerUrl from '@/assets/marketing/lesson-pricing-flyer-ff.jpg';
 
 export interface LessonPricingPdfData {
   individual_price: number;
@@ -31,20 +32,39 @@ export function lessonPricingPdfIssue(pricing: LessonPricingPdfData): string | n
   return null;
 }
 
-export async function createLessonPricingPdf(pricing: LessonPricingPdfData): Promise<Blob> {
-  const response = await fetch(flyerUrl);
+export interface PricingFlyerVariant {
+  /** Text of the gold label under the title. */
+  badge: string;
+  /** Small text under each price; replaces the "MXN | Pro" line. */
+  priceNote: string;
+  title: string;
+}
+
+export async function createLessonPricingPdf(pricing: LessonPricingPdfData, variant?: PricingFlyerVariant): Promise<Blob> {
+  const response = await fetch(variant ? friendsFamilyFlyerUrl : flyerUrl);
   if (!response.ok) throw new Error(`flyer ${response.status}`);
   const artwork = new Uint8Array(await response.arrayBuffer());
 
   const doc = new jsPDF({ unit: 'pt', format: PAGE });
-  doc.setProperties({ title: 'Margea Golf Academy - Precios de clases' });
+  doc.setProperties({ title: variant?.title ?? 'Margea Golf Academy - Precios de clases' });
   doc.addImage(artwork, 'JPEG', 0, 0, PAGE[0], PAGE[1]);
+
+  if (variant) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+    const spacing = 1;
+    const textWidth = doc.getTextWidth(variant.badge) + spacing * (variant.badge.length - 1);
+    doc.setFillColor(240, 192, 64);
+    doc.roundedRect(32, 244.5, textWidth + 20, 20, 10, 10, 'F');
+    doc.setTextColor(27, 58, 44);
+    doc.text(variant.badge, 42, 257.7, { charSpace: spacing });
+    doc.setCharSpace(0);
+  }
 
   const drawPrice = (price: number, proPrice: number, top: number) => {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...WHITE);
     doc.text(money(price), PRICE_X, (top + 33) * PX, { align: 'center' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.setTextColor(...GOLD);
-    doc.text(proPrice > 0 ? `MXN   |   Pro ${money(proPrice)}` : 'MXN', PRICE_X, (top + 78) * PX, { align: 'center' });
+    doc.text(variant ? variant.priceNote : proPrice > 0 ? `MXN   |   Pro ${money(proPrice)}` : 'MXN', PRICE_X, (top + 78) * PX, { align: 'center' });
   };
 
   drawPrice(pricing.individual_price, pricing.pro_individual_price, 1595);
