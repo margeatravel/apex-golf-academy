@@ -141,8 +141,8 @@ export function SearchableStudentSelect({ value, onValueChange, disabled, varian
       className={cn(
         'w-full justify-between font-normal',
         isDark
-          ? 'bg-white/5 border-white/10 text-[#F5F0E8] hover:bg-white/10'
-          : 'bg-muted/50',
+          ? 'bg-white/5 border-white/10 text-[#F5F0E8] hover:bg-white/10 hover:text-[#F5F0E8]'
+          : 'bg-white/5 border-white/10 text-foreground hover:bg-white/10 hover:text-foreground',
         !value && (isDark ? 'text-[#F5F0E8]/40' : 'text-muted-foreground')
       )}
     >
@@ -300,7 +300,8 @@ export function SearchableStudentSelect({ value, onValueChange, disabled, varian
         <PopoverContent
           className={cn(
             'w-[var(--radix-popover-trigger-width)] p-0 z-[100] shadow-2xl',
-            isDark ? 'bg-background border-white/10' : 'bg-card border-border'
+            // Solid on purpose: --card is almost transparent and the form showed through.
+            'bg-popover border-white/10'
           )}
           side="bottom"
           align="start"

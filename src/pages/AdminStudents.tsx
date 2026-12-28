@@ -387,7 +387,7 @@ export default function AdminStudents() {
                 <SelectTrigger className="w-full sm:w-[200px]">
                   <SelectValue placeholder="Sort by..." />
                 </SelectTrigger>
-                <SelectContent className="bg-card border-border shadow-lg z-50">
+                <SelectContent className="bg-popover border-border shadow-lg z-50">
                   <SelectItem value="name-asc">Name (A-Z)</SelectItem>
                   <SelectItem value="name-desc">Name (Z-A)</SelectItem>
                   <SelectItem value="lessons-desc">Most Lessons</SelectItem>
@@ -398,7 +398,7 @@ export default function AdminStudents() {
                 <SelectTrigger className="w-full sm:w-[180px]">
                   <SelectValue placeholder="Filter by plan..." />
                 </SelectTrigger>
-                <SelectContent className="bg-card border-border shadow-lg z-50">
+                <SelectContent className="bg-popover border-border shadow-lg z-50">
                   <SelectItem value="all">All plans</SelectItem>
                   <SelectItem value="pro">Pro</SelectItem>
                   <SelectItem value="scratch">Scratch</SelectItem>

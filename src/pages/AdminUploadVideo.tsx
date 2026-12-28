@@ -521,7 +521,7 @@ export default function AdminUploadVideo() {
                     <SelectTrigger className="bg-muted/50">
                       <SelectValue placeholder="Select a lesson" />
                     </SelectTrigger>
-                    <SelectContent className="bg-card border-2 border-border z-[100] shadow-lg">
+                    <SelectContent className="bg-popover border-2 border-border z-[100] shadow-lg">
                       {lessons.map((lesson: any) => (
                         <SelectItem key={lesson.id} value={lesson.id} className="hover:bg-accent cursor-pointer">
                           <span className={isTodayInCancun(lesson.lesson_date) ? TODAY_LESSON_TEXT_CLASS : undefined}>
