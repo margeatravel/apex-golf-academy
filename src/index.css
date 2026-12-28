@@ -232,11 +232,17 @@
     width: 100%;
     height: 100%;
     z-index: -2;
-    background-image: url('/images/golf-bg.jpg');
+    background-image: url('/images/golf-bg-green.jpg');
     background-size: cover;
-    background-position: center center;
+    background-position: center 45%;
     background-repeat: no-repeat;
     /* No background-attachment: fixed — position: fixed handles it and works on mobile */
+  }
+
+  /* Afternoon and night (set by src/lib/dayBackground.ts, Cancún time) */
+  html[data-daypart="tarde"] .app-bg::before {
+    background-image: url('/images/golf-bg-sunset.jpg');
+    background-position: center 42%;
   }
 
   .app-bg::after {
