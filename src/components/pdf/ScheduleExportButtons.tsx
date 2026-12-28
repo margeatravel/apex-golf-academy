@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { FileDown, Loader2 } from 'lucide-react';
+import { CalendarPlus, ChevronDown, FileDown, Loader2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAssignedStudentIds } from '@/hooks/useAssignedStudentIds';
 import { getCancunToday } from '@/lib/cancunDate';
 import { buildTablePdf, downloadBlob } from '@/lib/scheduleExportPdf';
+import { buildOpenSpotsPdf, freeOpenSpots } from '@/lib/openSpotsPdf';
 import { toast } from 'sonner';
 
 const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -80,11 +82,11 @@ export function LessonsGivenPdfButton() {
   );
 }
 
-/** PDF of the coach's active weekly recurring schedule. */
+/** PDFs of the coach's weekly schedule: taken by students, or open spots to share. */
 export function RecurringSchedulePdfButton() {
   const { user } = useAuth();
   const [busy, setBusy] = useState(false);
-  const run = async () => {
+  const runTaken = async () => {
     setBusy(true);
     try {
       let q = supabase.from('recurring_lesson_slots').select('*').eq('is_active', true);
@@ -111,9 +113,53 @@ export function RecurringSchedulePdfButton() {
       toast.error(e?.message ?? 'No se pudo generar el PDF');
     } finally { setBusy(false); }
   };
+  const runOpen = async () => {
+    if (!user?.id) return;
+    setBusy(true);
+    try {
+      const [open, taken] = await Promise.all([
+        supabase.from('fixed_schedule_slots').select('day_of_week, start_time, duration_minutes')
+          .eq('coach_id', user.id).eq('is_available', true).is('student_id', null).is('specific_date', null),
+        supabase.from('recurring_lesson_slots').select('*').eq('coach_id', user.id).eq('is_active', true),
+      ]);
+      if (open.error) throw open.error;
+      if (taken.error) throw taken.error;
+      const posted = (open.data ?? []).map((o: any) => ({ ...o, weekday: o.day_of_week }));
+      const today = getCancunToday();
+      const spots = freeOpenSpots(posted, (taken.data ?? []) as any[], today);
+      if (!spots.length) { toast.info('No tienes horarios disponibles publicados'); return; }
+      const label = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Cancun', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
+      downloadBlob(await buildOpenSpotsPdf(spots, label), `horarios-fijos-disponibles_${today}.pdf`);
+      const skipped = posted.length - spots.length;
+      toast.success(`PDF listo: ${spots.length} horarios disponibles${skipped ? `. ${skipped} no se incluyó por estar ocupado o repetido` : ''}`);
+    } catch (e: any) {
+      toast.error(e?.message ?? 'No se pudo generar el PDF');
+    } finally { setBusy(false); }
+  };
   return (
-    <Button size="sm" variant="outline" className="gap-2" onClick={run} disabled={busy}>
-      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}PDF horario
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant="outline" className="gap-2" disabled={busy}>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}Descargar PDF
+          <ChevronDown className="h-3 w-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuItem onClick={runTaken} className="cursor-pointer">
+          <Users className="h-4 w-4 mr-2 text-[#4a7c59]" />
+          <div className="flex flex-col">
+            <span className="font-medium">Horarios ocupados</span>
+            <span className="text-[11px] text-muted-foreground">Tus alumnos fijos, con nombre</span>
+          </div>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={runOpen} className="cursor-pointer">
+          <CalendarPlus className="h-4 w-4 mr-2 text-[#F0C040]" />
+          <div className="flex flex-col">
+            <span className="font-medium">Horarios disponibles</span>
+            <span className="text-[11px] text-muted-foreground">Lugares libres, para mandar a alumnos</span>
+          </div>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
