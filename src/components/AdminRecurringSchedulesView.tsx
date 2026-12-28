@@ -396,9 +396,9 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
       if (error) throw error;
 
       toast({
-        title: keepTimeOpen ? 'Student removed · time kept open' : 'Spot removed',
+        title: keepTimeOpen ? 'Horario eliminado · la hora quedó libre' : 'Horario eliminado',
         description: keepTimeOpen
-          ? 'The weekly time stays on the calendar as an open spot other students can claim.'
+          ? 'La hora sigue en el calendario como lugar disponible.'
           : undefined,
       });
       setPendingDeleteId(null);
@@ -1075,7 +1075,7 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                     <div className="text-[11px] text-muted-foreground/80 truncate mt-0.5">
                                       {pausedHasMove && pausedMove ? `Cambia ${formatShortDate(pausedMove.effectiveDate, 'es')} · ` : ''}
                                       {s.lesson_type}
-                                      {s.package_id ? ' · pkg' : ''}
+                                      {s.package_id ? ' · pkg' : s.no_package_intentional ? ' · clase por clase' : ''}
                                     </div>
                                     {pausedReturn && (
                                       <span
@@ -1130,6 +1130,11 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
                                    <div className="text-[10px] text-muted-foreground/80 truncate flex items-center gap-1 flex-wrap">
                                      <span>{s.lesson_type}</span>
                                      {s.package_id && <span className="text-[#4a7c59]">· pkg</span>}
+                                     {!s.package_id && s.no_package_intentional && (
+                                       <span className="text-[#F0C040]">
+                                         · {s.per_class_price ? `$${Number(s.per_class_price).toLocaleString('en-US')} por clase` : 'Clase por clase'}
+                                       </span>
+                                     )}
                                      {slotNeedsPackage(s) && (
                                        <span
                                          className="inline-flex items-center justify-center rounded-full shrink-0"
@@ -1306,9 +1311,9 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
       <AlertDialog open={!!pendingDeleteId} onOpenChange={(o) => !o && setPendingDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove recurring spot?</AlertDialogTitle>
+            <AlertDialogTitle>¿Eliminar este horario fijo?</AlertDialogTitle>
             <AlertDialogDescription>
-              You can also delete future auto-generated lessons from this spot. Past and edited lessons will always stay.
+              El alumno deja de tener esta hora cada semana. Las clases pasadas siempre se quedan.
             </AlertDialogDescription>
           </AlertDialogHeader>
 
@@ -1321,17 +1326,17 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
               className="mt-0.5 h-4 w-4 accent-[#F0C040]"
             />
             <span className="text-sm">
-              <span className="font-semibold text-[#F0C040]">Keep this time open for other students</span>
+              <span className="font-semibold text-[#F0C040]">Dejar la hora libre para otros alumnos</span>
               <span className="block text-xs text-muted-foreground mt-0.5">
-                The weekly time stays on the calendar as an open spot instead of disappearing, so you don&apos;t have to create it again.
+                Se queda en el calendario como lugar disponible, sin tener que crearla de nuevo.
               </span>
             </span>
           </label>
 
           <AlertDialogFooter className="gap-2 flex-wrap">
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
             <Button variant="outline" onClick={() => confirmDelete(false)} disabled={deleting}>
-              Keep future lessons
+              Eliminar y dejar sus clases
             </Button>
             <AlertDialogAction
               onClick={() => confirmDelete(true)}
@@ -1339,7 +1344,7 @@ export function AdminRecurringSchedulesView({ variant = 'full', mode = 'full' }:
               className="bg-red-600 hover:bg-red-700"
             >
               {deleting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              Delete spot + future lessons
+              Eliminar horario y sus clases
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

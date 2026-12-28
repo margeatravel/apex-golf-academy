@@ -182,7 +182,7 @@ export default function AdminRevenue() {
       const { data, error } = await supabase
         .from('lessons')
         .select('id, lesson_date, lesson_type, revenue, status, student_id, package_id, imported, payment_method, ar_status, profiles!lessons_student_id_fkey(id, full_name, email)')
-        .or('status.eq.completed,revenue.gt.0,ar_status.eq.draft')
+        .or('status.eq.completed,revenue.gt.0,ar_status.eq.draft,and(status.eq.no_show,auto_generated.is.true,package_id.is.null)')
         .order('lesson_date', { ascending: false });
       if (error) { console.error('Error fetching lessons:', error); return []; }
       return data || [];
@@ -1387,7 +1387,7 @@ export default function AdminRevenue() {
                             <TableCell className="text-sm">
                               {l.lesson_date ? format(parseISO(l.lesson_date), 'MMM d, yyyy') : <span className="text-muted-foreground italic">sin fecha</span>}
                             </TableCell>
-                            <TableCell className="text-right font-semibold text-warning">{fmtMXNStr(l.amount)}</TableCell>
+                            <TableCell className="text-right font-semibold text-warning">{l.amount > 0 ? fmtMXNStr(l.amount) : 'Sin precio'}</TableCell>
                             <TableCell>
                               <div className="flex items-center gap-1 justify-end">
                                 {l.is_draft ? (

@@ -21,6 +21,7 @@ import {
   ArrowRightLeft,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { PayModeField, parsePerClassPrice } from '@/components/recurring/PayModeField';
 import { AddOpenSpotModal } from '@/components/AddOpenSpotModal';
 import { AddStudentModal } from '@/components/AddStudentModal';
 import { EditRecurringSlotModal } from '@/components/EditRecurringSlotModal';
@@ -125,7 +126,8 @@ export function AddToRecurringScheduleModal({ open, onOpenChange, onChanged }: P
   const [packages, setPackages] = useState<LinkablePackage[]>([]);
   const [loadingPackages, setLoadingPackages] = useState(false);
   const [packageId, setPackageId] = useState<string>('');
-  const [noPackageOverride, setNoPackageOverride] = useState(false);
+  const [perClass, setPerClass] = useState(false);
+  const [price, setPrice] = useState('');
 
   // For "Move existing slot": the slot we open EditRecurringSlotModal with.
   const [moveSlot, setMoveSlot] = useState<RecurringSlotRow | null>(null);
@@ -140,7 +142,8 @@ export function AddToRecurringScheduleModal({ open, onOpenChange, onChanged }: P
       setMoveSlot(null);
       setPackages([]);
       setPackageId('');
-      setNoPackageOverride(false);
+      setPerClass(false);
+      setPrice('');
     }
   }, [open]);
 
@@ -187,7 +190,7 @@ export function AddToRecurringScheduleModal({ open, onOpenChange, onChanged }: P
         (() => {
           let query = supabase
             .from('recurring_lesson_slots')
-            .select('id, student_id, weekday, start_time, duration_minutes, lesson_type, package_id, no_package_intentional, notes, is_active')
+            .select('*')
             .eq('is_active', true);
           if (user?.id) query = query.eq('coach_id', user.id);
           return query;
@@ -223,7 +226,6 @@ export function AddToRecurringScheduleModal({ open, onOpenChange, onChanged }: P
         setPackages(list);
         const fifo = pickFifoLinkable(list);
         setPackageId(fifo ? fifo.id : '');
-        setNoPackageOverride(list.length === 0);
       } catch (e) {
         if (!cancelled) {
           console.warn('[AddToRecurringScheduleModal] Failed to load packages:', e);
@@ -264,8 +266,8 @@ export function AddToRecurringScheduleModal({ open, onOpenChange, onChanged }: P
    * Assign-to-spot — replicates EditOpenSpotModal's assign handler. We fetch
    * the picked student's FIFO-oldest active package (owned or shared) and link
    * the new recurring slot to it. If they have no eligible package we still
-   * require the coach to confirm (we flip no_package_intentional on so the
-   * Edge Function generates indefinitely).
+   * keep the time without scheduling lessons; "Clase por clase" sets
+   * no_package_intentional so the lessons are generated and charged one by one.
    */
   const handleAssign = async () => {
     if (!selectedSpot || !selectedStudent) return;
@@ -273,19 +275,19 @@ export function AddToRecurringScheduleModal({ open, onOpenChange, onChanged }: P
       toast({ title: 'Sign in required', variant: 'destructive' });
       return;
     }
-    if (!packageId && !noPackageOverride) {
-      toast({
-        title: 'Package required',
-        description: 'Pick a package with lessons remaining, or check the no-package override.',
-        variant: 'destructive',
-      });
+    if (loadingPackages || (!perClass && !packageId && packages.length > 0)) {
+      toast({ title: 'Elige un paquete o “Clase por clase”', variant: 'destructive' });
+      return;
+    }
+    if (perClass && price.trim() && parsePerClassPrice(price) === null) {
+      toast({ title: 'El precio no es válido', variant: 'destructive' });
       return;
     }
     setAssigning(true);
     try {
       // The coach chooses the package explicitly (or overrides it away).
-      const chosen = noPackageOverride ? null : packages.find((p) => p.id === packageId) ?? null;
-      const noPackage = !chosen;
+      const chosen = perClass ? null : packages.find((p) => p.id === packageId) ?? null;
+      const noPackage = !chosen && !perClass;
 
       // 1) Insert recurring slot
       const startTime = selectedSpot.start_time.length === 5
@@ -300,7 +302,8 @@ export function AddToRecurringScheduleModal({ open, onOpenChange, onChanged }: P
           duration_minutes: selectedSpot.duration_minutes,
           lesson_type: selectedSpot.lesson_type,
           package_id: chosen ? chosen.id : null,
-          no_package_intentional: noPackage,
+          no_package_intentional: perClass,
+          per_class_price: perClass ? parsePerClassPrice(price) : null,
           is_active: true,
           notes: selectedSpot.notes || null,
           coach_id: user.id,
@@ -556,53 +559,39 @@ export function AddToRecurringScheduleModal({ open, onOpenChange, onChanged }: P
                 </div>
               )}
 
-              <div className="space-y-2 rounded-md border border-white/10 bg-white/5 p-2">
-                <Label className="text-xs">
-                  Auto-deduct from package <span className="text-red-400">*</span>
-                  {!loadingPackages && (
-                    <span className="text-muted-foreground ml-1">· {packages.length} available</span>
-                  )}
-                </Label>
-                <Select
-                  value={packageId}
-                  onValueChange={setPackageId}
-                  disabled={loadingPackages || packages.length === 0 || noPackageOverride}
+              <div className="rounded-md border border-white/10 bg-white/5 p-2">
+                <PayModeField
+                  mode={perClass ? 'per_class' : 'package'}
+                  onModeChange={(v) => setPerClass(v === 'per_class')}
+                  price={price}
+                  onPriceChange={setPrice}
                 >
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue
-                      placeholder={
-                        noPackageOverride
-                          ? 'No package — pay later'
-                          : loadingPackages
-                            ? 'Loading packages…'
+                  <Select value={packageId} onValueChange={setPackageId} disabled={loadingPackages || packages.length === 0}>
+                    <SelectTrigger className="h-9 text-xs" aria-label="Paquete">
+                      <SelectValue
+                        placeholder={
+                          loadingPackages
+                            ? 'Cargando paquetes…'
                             : packages.length === 0
-                              ? 'No packages with lessons remaining'
-                              : 'Select a package'
-                      }
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {packages.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {linkablePackageLabel(p)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <label className="flex items-start gap-2 text-[11px] text-muted-foreground cursor-pointer">
-                  <Checkbox
-                    checked={noPackageOverride}
-                    onCheckedChange={(v) => {
-                      const next = v === true;
-                      setNoPackageOverride(next);
-                      if (next) setPackageId('');
-                    }}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    Override — no package yet (student will pay later). Lessons will not auto-deduct.
-                  </span>
-                </label>
+                              ? 'Sin paquete con clases disponibles'
+                              : 'Elige un paquete'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {packages.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {linkablePackageLabel(p)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {!loadingPackages && packages.length === 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Se le guarda su hora, pero no se le agendan clases hasta que tenga un paquete.
+                    </p>
+                  )}
+                </PayModeField>
               </div>
 
               <Button

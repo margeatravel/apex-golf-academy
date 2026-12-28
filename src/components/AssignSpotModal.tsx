@@ -16,7 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { PayModeField, parsePerClassPrice, type PayMode } from '@/components/recurring/PayModeField';
 import { SearchableStudentSelect } from '@/components/SearchableStudentSelect';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -65,8 +65,6 @@ type PkgRow = {
   is_active: boolean;
 };
 
-type Mode = 'package' | 'no_package_yet' | 'permanent_no_package';
-
 /**
  * Focused "Assign open spot to a student" modal — only handles student
  * assignment. Reuses the shared `generate-recurring-lessons` Edge Function
@@ -77,7 +75,8 @@ export function AssignSpotModal({ open, onOpenChange, spot, onAssigned }: Props)
   const { toast } = useToast();
   const { user } = useAuth();
   const [studentId, setStudentId] = useState('');
-  const [mode, setMode] = useState<Mode>('package');
+  const [mode, setMode] = useState<PayMode>('package');
+  const [price, setPrice] = useState('');
   const [packageId, setPackageId] = useState('');
   const [packages, setPackages] = useState<PkgRow[]>([]);
   const [loadingPackages, setLoadingPackages] = useState(false);
@@ -89,6 +88,7 @@ export function AssignSpotModal({ open, onOpenChange, spot, onAssigned }: Props)
     if (open) {
       setStudentId('');
       setMode('package');
+      setPrice('');
       setPackageId('');
       setPackages([]);
       setStartsOn(getCancunToday());
@@ -135,12 +135,12 @@ export function AssignSpotModal({ open, onOpenChange, spot, onAssigned }: Props)
       toast({ title: 'Pick a student first', variant: 'destructive' });
       return;
     }
-    if (mode === 'package' && !packageId) {
-      toast({
-        title: 'Pick a package',
-        description: 'Choose an active package or pick one of the manual options below.',
-        variant: 'destructive',
-      });
+    if (loadingPackages || (mode === 'package' && !packageId && packages.length > 0)) {
+      toast({ title: 'Elige un paquete o “Clase por clase”', variant: 'destructive' });
+      return;
+    }
+    if (mode === 'per_class' && price.trim() && parsePerClassPrice(price) === null) {
+      toast({ title: 'El precio no es válido', variant: 'destructive' });
       return;
     }
 
@@ -182,8 +182,9 @@ export function AssignSpotModal({ open, onOpenChange, spot, onAssigned }: Props)
           start_time: spot.start_time,
           duration_minutes: spot.duration_minutes,
           lesson_type: spot.lesson_type,
-          package_id: mode === 'package' ? packageId : null,
-          no_package_intentional: mode === 'permanent_no_package',
+          package_id: mode === 'package' ? packageId || null : null,
+          no_package_intentional: mode === 'per_class',
+          per_class_price: mode === 'per_class' ? parsePerClassPrice(price) : null,
           is_active: true,
           notes: spot.notes ?? null,
           coach_id: user.id,
@@ -211,7 +212,7 @@ export function AssignSpotModal({ open, onOpenChange, spot, onAssigned }: Props)
         .eq('coach_id', user.id);
       if (delErr) throw delErr;
 
-      toast({ title: 'Student assigned and lessons generated' });
+      toast({ title: 'Horario fijo guardado' });
       onAssigned?.();
       onOpenChange(false);
     } catch (e: any) {
@@ -250,77 +251,34 @@ export function AssignSpotModal({ open, onOpenChange, spot, onAssigned }: Props)
           <CadenceSelect value={intervalWeeks} onChange={setIntervalWeeks} />
 
           {studentId && (
-            <>
-              <div className="space-y-2">
-                <Label>Active package</Label>
-                <Select
-                  value={packageId}
-                  onValueChange={(v) => {
-                    setPackageId(v);
-                    setMode('package');
-                  }}
-                  disabled={loadingPackages || packages.length === 0}
-                >
-                  <SelectTrigger>
-                    <SelectValue
-                      placeholder={
-                        loadingPackages
-                          ? 'Loading…'
-                          : packages.length === 0
-                            ? 'No active packages'
-                            : 'Pick a package'
-                      }
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {packages.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {(p.package_name || `${p.package_size}-Lesson Package`)} —{' '}
-                        {`${(p as any).remaining ?? 0} remaining`}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">Manual options</Label>
-                <RadioGroup
-                  value={mode === 'package' ? '' : mode}
-                  onValueChange={(v) => {
-                    setMode(v as Mode);
-                    setPackageId('');
-                  }}
-                  className="space-y-2"
-                >
-                  <div className="flex items-start gap-2">
-                    <RadioGroupItem value="no_package_yet" id="no_package_yet" className="mt-1" />
-                    <Label htmlFor="no_package_yet" className="font-normal cursor-pointer leading-snug">
-                      Override — no package yet (will pay later)
-                      <div className="text-xs text-muted-foreground">
-                        Lessons generate but won't auto-deduct until linked to a package.
-                      </div>
-                    </Label>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <RadioGroupItem
-                      value="permanent_no_package"
-                      id="permanent_no_package"
-                      className="mt-1"
-                    />
-                    <Label
-                      htmlFor="permanent_no_package"
-                      className="font-normal cursor-pointer leading-snug"
-                    >
-                      Permanently no package
-                      <div className="text-xs text-muted-foreground">
-                        Generates lessons indefinitely with no package deduction.
-                      </div>
-                    </Label>
-                  </div>
-                </RadioGroup>
-              </div>
-            </>
+            <PayModeField mode={mode} onModeChange={setMode} price={price} onPriceChange={setPrice}>
+              <Select value={packageId} onValueChange={setPackageId} disabled={loadingPackages || packages.length === 0}>
+                <SelectTrigger aria-label="Paquete">
+                  <SelectValue
+                    placeholder={
+                      loadingPackages
+                        ? 'Cargando paquetes…'
+                        : packages.length === 0
+                          ? 'Sin paquete con clases disponibles'
+                          : 'Elige un paquete'
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {packages.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {(p.package_name || `${p.package_size}-Lesson Package`)} —{' '}
+                      {`${(p as any).remaining ?? 0} disponibles`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {!loadingPackages && packages.length === 0 && (
+                <p className="text-[11px] text-ivory/60">
+                  Se le guarda su hora, pero no se le agendan clases hasta que tenga un paquete.
+                </p>
+              )}
+            </PayModeField>
           )}
         </div>
 

@@ -21,6 +21,7 @@ import {
 } from '@/lib/recurringSlotPackages';
 
 import { Loader2 } from 'lucide-react';
+import { PayModeField, parsePerClassPrice } from '@/components/recurring/PayModeField';
 
 const WEEKDAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -76,7 +77,8 @@ export function EditOpenSpotModal({ open, onOpenChange, spot, onUpdated, initial
   const [packageId, setPackageId] = useState('');
   const [packages, setPackages] = useState<LinkablePackage[]>([]);
   const [loadingPackages, setLoadingPackages] = useState(false);
-  const [noPackageOverride, setNoPackageOverride] = useState(false);
+  const [perClass, setPerClass] = useState(false);
+  const [price, setPrice] = useState('');
 
   useEffect(() => {
     if (open && spot) {
@@ -89,7 +91,8 @@ export function EditOpenSpotModal({ open, onOpenChange, spot, onUpdated, initial
       setStudentId('');
       setPackageId('');
       setPackages([]);
-      setNoPackageOverride(false);
+      setPerClass(false);
+      setPrice('');
     }
   }, [open, spot, initialAssignMode]);
 
@@ -140,12 +143,12 @@ export function EditOpenSpotModal({ open, onOpenChange, spot, onUpdated, initial
         toast({ title: 'Pick a student first', variant: 'destructive' });
         return;
       }
-      if (!packageId && !noPackageOverride) {
-        toast({
-          title: 'Package required',
-          description: 'Recurring spots must be linked to a package with lessons remaining so lessons auto-deduct.',
-          variant: 'destructive',
-        });
+      if (loadingPackages || (!perClass && !packageId && activePackages.length > 0)) {
+        toast({ title: 'Elige un paquete o “Clase por clase”', variant: 'destructive' });
+        return;
+      }
+      if (perClass && price.trim() && parsePerClassPrice(price) === null) {
+        toast({ title: 'El precio no es válido', variant: 'destructive' });
         return;
       }
       setSaving(true);
@@ -160,8 +163,9 @@ export function EditOpenSpotModal({ open, onOpenChange, spot, onUpdated, initial
             start_time: normalizedStartTime,
             duration_minutes: parseInt(duration, 10),
             lesson_type: lessonType,
-            package_id: noPackageOverride ? null : packageId,
-            no_package_intentional: noPackageOverride,
+            package_id: perClass ? null : packageId || null,
+            no_package_intentional: perClass,
+            per_class_price: perClass ? parsePerClassPrice(price) : null,
             is_active: true,
             notes: notes.trim() || null,
             coach_id: user.id,
@@ -367,30 +371,23 @@ export function EditOpenSpotModal({ open, onOpenChange, spot, onUpdated, initial
                   <SearchableStudentSelect value={studentId} onValueChange={setStudentId} variant="dark" />
                 </div>
 
-                <div className="space-y-2">
-                  <Label className="text-xs">
-                    Auto-deduct from package <span className="text-red-400">*</span>
-                    {studentId && !loadingPackages && (
-                      <span className="text-ivory/40 ml-1">· {activePackages.length} available</span>
-                    )}
-                  </Label>
-                  <Select
-                    value={packageId}
-                    onValueChange={setPackageId}
-                    disabled={!studentId || loadingPackages || activePackages.length === 0 || noPackageOverride}
-                  >
-                    <SelectTrigger>
+                <PayModeField
+                  mode={perClass ? 'per_class' : 'package'}
+                  onModeChange={(v) => setPerClass(v === 'per_class')}
+                  price={price}
+                  onPriceChange={setPrice}
+                >
+                  <Select value={packageId} onValueChange={setPackageId} disabled={!studentId || loadingPackages || activePackages.length === 0}>
+                    <SelectTrigger aria-label="Paquete">
                       <SelectValue
                         placeholder={
-                          noPackageOverride
-                            ? 'No package — pay later'
-                            : !studentId
-                            ? 'Pick a student first'
+                          !studentId
+                            ? 'Primero elige un alumno'
                             : loadingPackages
-                              ? 'Loading packages…'
+                              ? 'Cargando paquetes…'
                               : activePackages.length === 0
-                                ? 'No packages with lessons remaining'
-                                : 'Select a package'
+                                ? 'Sin paquete con clases disponibles'
+                                : 'Elige un paquete'
                         }
                       />
                     </SelectTrigger>
@@ -402,29 +399,12 @@ export function EditOpenSpotModal({ open, onOpenChange, spot, onUpdated, initial
                       ))}
                     </SelectContent>
                   </Select>
-                  {studentId && !loadingPackages && activePackages.length === 0 && !noPackageOverride && (
-                    <p className="text-[11px] text-red-400">
-                      This student has no package with lessons remaining. Add one in their profile first.
+                  {studentId && !loadingPackages && activePackages.length === 0 && (
+                    <p className="text-[11px] text-ivory/60">
+                      Se le guarda su hora, pero no se le agendan clases hasta que tenga un paquete.
                     </p>
                   )}
-
-                  <label className="flex items-start gap-2 text-xs text-ivory/80 cursor-pointer pt-1">
-                    <Checkbox
-                      checked={noPackageOverride}
-                      onCheckedChange={(v) => {
-                        const next = v === true;
-                        setNoPackageOverride(next);
-                        if (next) setPackageId('');
-                      }}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      Override — no package yet (student will pay later).{' '}
-                      <span className="text-amber-300/90">Lessons will not auto-deduct until you link a package.</span>
-                    </span>
-                  </label>
-                </div>
-
+                </PayModeField>
               </div>
             )}
           </div>

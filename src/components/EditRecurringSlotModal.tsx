@@ -21,7 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { Loader2, UserMinus } from 'lucide-react';
+import { Loader2, Trash2 } from 'lucide-react';
 import { SearchableStudentSelect } from '@/components/SearchableStudentSelect';
 import { HourPicker } from '@/components/HourPicker';
 import { fetchLinkablePackages, isLinkable, linkablePackageLabel, type LinkablePackage } from '@/lib/recurringSlotPackages';
@@ -39,8 +39,9 @@ import {
   getPendingMove,
   cancelPendingMove,
   pendingMoveLabel,
+  formatShortDate,
 } from '@/lib/pendingRecurringMove';
-import { StartsOnField, startsOnShortLabel } from '@/components/recurring/StartsOnField';
+import { StartsOnField } from '@/components/recurring/StartsOnField';
 import { EndsOnField } from '@/components/recurring/EndsOnField';
 import { useAfterPackageDraft } from '@/components/recurring/useAfterPackageDraft';
 import { ReassignConflictDialog, type ReassignChoice } from '@/components/recurring/ReassignConflictDialog';
@@ -48,6 +49,7 @@ import { CadenceSelect } from '@/components/recurring/CadenceSelect';
 import { CadencePreview } from '@/components/recurring/CadencePreview';
 import { mondayOf, firstWeekdayOnOrAfter, coincidenceWeeks } from '@/lib/recurringCadence';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { PayModeField, parsePerClassPrice } from '@/components/recurring/PayModeField';
 
 interface Slot {
   id: string;
@@ -96,6 +98,8 @@ const WEEKDAYS = [
   { value: 6, label: 'Sat', full: 'Saturday' },
 ];
 
+const WEEKDAYS_ES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
 function normalizeTime(t: string) {
   // "HH:MM" or "HH:MM:SS" → "HH:MM"
   return t.length >= 5 ? t.substring(0, 5) : t;
@@ -105,6 +109,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
   const { toast } = useToast();
   const { user } = useAuth();
   const { language } = useLanguage();
+  const en = language === 'en';
   const [studentId, setStudentId] = useState('');
   const [weekday, setWeekday] = useState('2');
   const [startTime, setStartTime] = useState('09:00');
@@ -120,16 +125,21 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
   // Single-conflict reassignment (swap / move / remove the other student's slot).
   const [reassignConflict, setReassignConflict] = useState<RecurringConflictSlot | null>(null);
   const [reassignOpen, setReassignOpen] = useState(false);
-  const [updateFuture, setUpdateFuture] = useState(true);
-  const [noPackageOverride, setNoPackageOverride] = useState(false);
-  const [noPackageIntentional, setNoPackageIntentional] = useState(false);
+  // Pays class by class: no package, and the lessons are charged one by one.
+  const [perClass, setPerClass] = useState(false);
+  const [initialPerClass, setInitialPerClass] = useState(false);
+  const [price, setPrice] = useState('');
+  const [initialPrice, setInitialPrice] = useState('');
+  const [payLoaded, setPayLoaded] = useState(false);
+  const [packagesFailed, setPackagesFailed] = useState(false);
+  const [packageTouched, setPackageTouched] = useState(false);
   const [keepOldTimeOpen, setKeepOldTimeOpen] = useState(true);
+  const [deleteLessons, setDeleteLessons] = useState(true);
   const [confirmConvertOpen, setConfirmConvertOpen] = useState(false);
   const [converting, setConverting] = useState(false);
   const [sharedMembersByPkg, setSharedMembersByPkg] = useState<Record<string, string[]>>({});
-  // now = change today (legacy behaviour) · keep = keep lessons before the date ·
-  // wipe = delete future scheduled lessons and start fresh on the date
-  const [applyMode, setApplyMode] = useState<'now' | 'keep' | 'wipe'>('now');
+  // now = change today · keep = keep lessons before the date
+  const [applyMode, setApplyMode] = useState<'now' | 'keep'>('now');
   const [effectiveDate, setEffectiveDate] = useState('');
   // Draft of the slot's own start date, editable via the "Edit start date" row.
   const [startsOnDraft, setStartsOnDraft] = useState('');
@@ -166,8 +176,8 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         Number((isPendingSegment && sp.pending_interval_weeks) || sp.interval_weeks || 1),
       );
       setAnchorOverride(null);
-      setNoPackageOverride(!slot.package_id);
-      setNoPackageIntentional(!!slot.no_package_intentional);
+      setPackageTouched(false);
+      setDeleteLessons(true);
       setKeepOldTimeOpen(true);
       setApplyMode('now');
       const tomorrow = new Date(Date.now() - 5 * 3600 * 1000 + 24 * 3600 * 1000)
@@ -183,6 +193,34 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
     }
   }, [open, slot]);
 
+  // How the student pays is read from the row itself: the calendars open this
+  // screen with a slot object that doesn't carry these fields.
+  useEffect(() => {
+    if (!open || !slot?.id) return;
+    let alive = true;
+    setPayLoaded(false);
+    (async () => {
+      const { data, error } = await supabase
+        .from('recurring_lesson_slots')
+        .select('package_id, no_package_intentional, per_class_price, pending_lesson_type, pending_package_id, pending_no_package_intentional')
+        .eq('id', slot.id)
+        .maybeSingle();
+      if (!alive || error || !data) return;
+      const pending = isPendingSegment && !!data.pending_lesson_type;
+      const pays = pending
+        ? !data.pending_package_id && !!data.pending_no_package_intentional
+        : !data.package_id && !!data.no_package_intentional;
+      const amount = data.per_class_price != null ? String(data.per_class_price) : '';
+      setPerClass(pays);
+      setInitialPerClass(pays);
+      setPrice(amount);
+      setInitialPrice(amount);
+      setPayLoaded(true);
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, slot]);
+
   // Fetch packages for the (possibly newly chosen) student
   useEffect(() => {
     if (!open || !studentId) {
@@ -195,12 +233,14 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       // Unified source of truth: only is_active packages whose computePackageCounts
       // remaining (total − completed) is > 0, plus the currently linked one.
       let list: LinkablePackage[] = [];
+      setPackagesFailed(false);
       try {
         list = await fetchLinkablePackages(studentId, {
           includePackageId: slot && studentId === slot.student_id ? slot.package_id : null,
         });
       } catch (e) {
         console.warn('[EditRecurringSlotModal] Failed to load packages:', e);
+        if (!cancelled) setPackagesFailed(true);
       }
       if (cancelled) return;
       setPackages(list);
@@ -268,14 +308,35 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
     !!slot && (parseInt(weekday, 10) !== baseWeekday || startTime !== baseStartTime);
   // Any schedule field changed (day, time, duration, lesson type or package).
   const slotAny = slot as any;
+  const baseDur = (isPendingSegment && slotAny?.pending_duration_minutes) || (slotAny?.duration_minutes ?? 60);
+  const baseType = (isPendingSegment && slotAny?.pending_lesson_type) || (slotAny?.lesson_type ?? 'Range');
+  const basePackage: string | null =
+    (isPendingSegment && slotAny?.pending_lesson_type ? slotAny?.pending_package_id : slotAny?.package_id) ?? null;
+  const priceChanged = perClass && parsePerClassPrice(price) !== parsePerClassPrice(initialPrice);
   const scheduleChanged =
     timeChanged ||
     (!!slot &&
       (parseInt(duration, 10) !== (slotAny.duration_minutes ?? 60) ||
         lessonType !== (slotAny.lesson_type ?? 'Range') ||
-        (noPackageOverride ? null : packageId || null) !== (slotAny.package_id ?? null) ||
+        (perClass ? null : packageId || null) !== (slotAny.package_id ?? null) ||
+        (payLoaded && perClass !== initialPerClass) ||
         intervalWeeks !== Number(slotAny.interval_weeks ?? 1) ||
         (!!anchorOverride && anchorOverride !== (slotAny.interval_anchor ?? null))));
+
+  // "From when?" only shows after the coach changes something himself (a
+  // package picked automatically on open doesn't count).
+  const showApplyFrom =
+    !segmentEdit &&
+    !!slot &&
+    studentId === slot.student_id &&
+    (timeChanged ||
+      parseInt(duration, 10) !== baseDur ||
+      lessonType !== baseType ||
+      intervalWeeks !== Number(slotAny.interval_weeks ?? 1) ||
+      !!anchorOverride ||
+      (payLoaded && perClass !== initialPerClass) ||
+      (packageTouched && !perClass && (packageId || null) !== basePackage));
+  const applyFrom = showApplyFrom ? applyMode : 'now';
 
   // Cadence anchor the save would write (mirrors handleSave), for the preview.
   const previewBaseIW = Number(
@@ -289,7 +350,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       : anchorOverride ??
         (parseInt(weekday, 10) === baseWeekday && intervalWeeks === previewBaseIW
           ? previewBaseIA
-          : applyMode !== 'now' && effectiveDate
+          : applyFrom !== 'now' && effectiveDate
           ? mondayOf(effectiveDate)
           : mondayOf(firstWeekdayOnOrAfter(getCancunToday(), parseInt(weekday, 10))));
 
@@ -303,11 +364,24 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
   const handleSave = async (reassign?: { conflict: RecurringConflictSlot; choice: ReassignChoice }) => {
     if (!slot) return;
     if (!studentId) {
-      toast({ title: 'Pick a student', variant: 'destructive' });
+      toast({ title: en ? 'Pick a student' : 'Elige un alumno', variant: 'destructive' });
+      return;
+    }
+    if (!payLoaded || loadingPackages || packagesFailed) {
+      toast({
+        title: packagesFailed
+          ? en ? 'Could not load the packages. Close and open this screen again.' : 'No se pudieron cargar los paquetes. Cierra y vuelve a abrir esta pantalla.'
+          : en ? 'Still loading, try again in a second.' : 'Todavía está cargando, intenta en un segundo.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (perClass && price.trim() && parsePerClassPrice(price) === null) {
+      toast({ title: en ? 'The price is not valid' : 'El precio no es válido', variant: 'destructive' });
       return;
     }
     // A renewal decision belongs to the current student only.
-    const saveDecision = afterPackage.changed && studentId === slot.student_id;
+    const saveDecision = afterPackage.changed && studentId === slot.student_id && !(perClass && !initialPerClass);
     if (saveDecision && afterPackage.problem) {
       toast({ title: afterPackage.problem, variant: 'destructive' });
       return;
@@ -320,11 +394,10 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       lessonType === (slotAny.lesson_type ?? 'Range') &&
       intervalWeeks === Number(slotAny.interval_weeks ?? 1) &&
       !anchorOverride &&
-      noPackageOverride === !slot.package_id &&
-      (noPackageOverride
-        ? noPackageIntentional === !!slot.no_package_intentional
-        : !packageId || packageId === slot.package_id) &&
-      applyMode === 'now' &&
+      perClass === initialPerClass &&
+      !priceChanged &&
+      (perClass || !packageId || packageId === slot.package_id) &&
+      applyFrom === 'now' &&
       (!startsOnDraft || startsOnDraft === initialStartsOn) &&
       (endsOnDraft || '') === (slot.ends_on ? String(slot.ends_on).substring(0, 10) : '');
     if (onlyDecision) {
@@ -342,19 +415,17 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       }
       return;
     }
-    if (!packageId && !noPackageOverride) {
-      toast({
-        title: 'Package required',
-        description: 'Every recurring spot must be linked to a package with lessons remaining so lessons auto-deduct.',
-        variant: 'destructive',
-      });
+    // No package at all is fine (the time is kept, no lessons are scheduled),
+    // but with packages available the coach has to say which one.
+    if (!perClass && !packageId && selectablePackages.length > 0) {
+      toast({ title: en ? 'Pick a package' : 'Elige un paquete', variant: 'destructive' });
       return;
     }
     // Editing one leg of a scheduled move never re-asks how to apply it:
     // the 'pending' card always writes the future leg, 'current' the present one.
     const scheduled =
-      isPendingSegment || (!segmentEdit && scheduleChanged && applyMode !== 'now');
-    const wipeBefore = scheduled && !segmentEdit && applyMode === 'wipe';
+      isPendingSegment || (!segmentEdit && scheduleChanged && applyFrom !== 'now');
+    const wipeBefore = false;
     // Only the "Starting from" date changed (future): it becomes the slot's
     // start date (starts_on). Keep/Delete don't apply; no pending segment.
     // When the slot already has a future starts_on and the "Edit start date"
@@ -368,7 +439,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       studentId === slot.student_id &&
       (startsOnDraftChanged
         ? startsOnDraft > getCancunToday()
-        : applyMode !== 'now' && !!effectiveDate && effectiveDate > getCancunToday());
+        : applyFrom !== 'now' && !!effectiveDate && effectiveDate > getCancunToday());
     // The date actually written/used on the startsOnOnly route.
     const activeStartsOn = startsOnDraftChanged ? startsOnDraft : effectiveDate;
     // Same idea for the end date: only the "Ends on" date changed → it
@@ -392,8 +463,8 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
       }
       if (effectiveDate <= getCancunToday()) {
         toast({
-          title: 'Date must be in the future',
-          description: 'Use “Apply now” to change the schedule starting today.',
+          title: en ? 'The date must be after today' : 'La fecha tiene que ser después de hoy',
+          description: en ? 'To change it starting today, pick “From today”.' : 'Para cambiarlo desde hoy, elige “Desde hoy”.',
           variant: 'destructive',
         });
         return;
@@ -589,8 +660,10 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         student_id: studentId,
         duration_minutes: newDuration,
         lesson_type: lessonType,
-        package_id: noPackageOverride ? null : packageId,
-        no_package_intentional: noPackageOverride ? noPackageIntentional : false,
+        package_id: perClass ? null : packageId || null,
+        no_package_intentional: perClass,
+        // The price is the slot's own: it applies to every class not given yet.
+        ...(perClass ? { per_class_price: parsePerClassPrice(price) } : {}),
         updated_at: new Date().toISOString(),
         ...(endsOnChanged ? { ends_on: endsOnDraft || null } : {}),
       };
@@ -607,6 +680,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             // the effective date; the new values live on the pending leg.
             student_id: studentId,
             updated_at: basePatch.updated_at,
+            ...(perClass ? { per_class_price: parsePerClassPrice(price) } : {}),
             ...(endsOnChanged ? { ends_on: endsOnDraft || null } : {}),
             pending_weekday: newWeekday,
             pending_start_time: newTime,
@@ -644,6 +718,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             ? {
                 ...(startsOnOnly ? { starts_on: activeStartsOn } : {}),
                 ...(endsOnChanged ? { ends_on: endsOnDraft || null } : {}),
+                ...(perClass ? { per_class_price: parsePerClassPrice(price) } : {}),
                 updated_at: new Date().toISOString(),
               }
             : patch,
@@ -725,7 +800,10 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
         }
       }
 
-      if (updateFuture || scheduled || startsOnOnly || endsOnOnly) {
+      // A new price alone doesn't touch the calendar.
+      const onlyPrice =
+        priceChanged && !scheduleChanged && !scheduled && !studentChanged && !useDatesPatch && !endsOnChanged;
+      if (!onlyPrice) {
         // Wipe future auto-generated, still-scheduled lessons from this slot, then regenerate.
         // Completed / no_show / cancelled lessons are never touched.
         const todayStr = getCancunToday();
@@ -735,7 +813,20 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
           .eq('recurring_slot_id', slot.id)
           .eq('auto_generated', true)
           .eq('status', 'scheduled')
+          .eq('skipped', false)
           .gte('lesson_date', todayStr);
+        // Weeks the coach skipped stay skipped, unless the student or the day
+        // changed: then those weeks belong to the old schedule.
+        if (studentChanged || weekdayChanged) {
+          await supabase
+            .from('lessons')
+            .delete()
+            .eq('recurring_slot_id', slot.id)
+            .eq('auto_generated', true)
+            .eq('status', 'scheduled')
+            .eq('skipped', true)
+            .gte('lesson_date', scheduled ? effectiveDate : todayStr);
+        }
 
         const { error: fnErr } = await supabase.functions.invoke('generate-recurring-lessons', {
           body: { student_id: studentId },
@@ -754,7 +845,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
 
       if (reassign) {
         // Regenerate for both students (edited one only if not already done above).
-        if (!(updateFuture || scheduled || startsOnOnly)) {
+        if (onlyPrice) {
           await supabase.functions.invoke('generate-recurring-lessons', { body: { student_id: studentId } });
         }
         if (reassign.conflict.studentId) {
@@ -772,11 +863,13 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
 
       toast({
         title: isCurrentSegment
-          ? 'Current schedule updated'
+          ? en ? 'Current schedule updated' : 'Horario actual guardado'
           : scheduled
-          ? 'Scheduled change saved'
-          : 'Spot updated',
-        description: scheduled ? `New schedule starts on ${effectiveDate}.` : undefined,
+          ? en ? 'Scheduled change saved' : 'Cambio programado'
+          : en ? 'Saved' : 'Guardado',
+        description: scheduled
+          ? en ? `New schedule starts on ${effectiveDate}.` : `El horario nuevo empieza el ${formatShortDate(effectiveDate, 'es')}.`
+          : undefined,
       });
       onSaved?.();
       onOpenChange(false);
@@ -787,62 +880,71 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
     }
   };
 
-  const handleConvertToOpen = async () => {
+  /** Removes the whole weekly schedule (same options as the card's trash icon). */
+  const handleDeleteSchedule = async () => {
     if (!slot) return;
     if (!user?.id) {
-      toast({ title: 'Sign in required', variant: 'destructive' });
+      toast({ title: en ? 'Sign in required' : 'Inicia sesión de nuevo', variant: 'destructive' });
       return;
     }
     setConverting(true);
     try {
-      const newTime = startTime.length === 5 ? `${startTime}:00` : startTime;
-      const newWeekday = parseInt(weekday, 10);
-      const newDuration = parseInt(duration, 10);
-
-      // 1) Post a new OPEN spot in fixed_schedule_slots so subscribed students can claim it.
-      const { error: insertErr } = await supabase.from('fixed_schedule_slots').insert({
-        day_of_week: newWeekday,
-        start_time: newTime,
-        duration_minutes: newDuration,
-        lesson_type: lessonType,
-        is_available: true,
-        student_id: null,
-        created_by: user.id,
-        coach_id: user.id,
-        notes: 'Released from recurring schedule',
-      });
-      if (insertErr) throw insertErr;
-
-      // 2) Wipe future auto-generated, still-scheduled lessons tied to this recurring slot.
-      const todayStr = new Date().toISOString().substring(0, 10);
-      await supabase
-        .from('lessons')
-        .delete()
-        .eq('recurring_slot_id', slot.id)
-        .eq('auto_generated', true)
-        .eq('status', 'scheduled')
-        .gte('lesson_date', todayStr);
-
-      // 3) Remove the recurring slot itself.
-      const { error: delErr } = await supabase
-        .from('recurring_lesson_slots')
-        .delete()
-        .eq('id', slot.id);
+      if (keepOldTimeOpen) {
+        // The saved day/time, not whatever is being edited on screen.
+        const { data: saved, error: savedErr } = await supabase
+          .from('recurring_lesson_slots')
+          .select('weekday, start_time, duration_minutes, lesson_type, coach_id')
+          .eq('id', slot.id)
+          .single();
+        if (savedErr) throw savedErr;
+        const start = String(saved.start_time);
+        const coachId = saved.coach_id ?? user.id;
+        const { data: existing, error: findErr } = await supabase
+          .from('fixed_schedule_slots')
+          .select('id')
+          .eq('day_of_week', saved.weekday)
+          .eq('start_time', start)
+          .eq('coach_id', coachId)
+          .is('student_id', null)
+          .limit(1);
+        if (findErr) throw findErr;
+        if (!existing || existing.length === 0) {
+          const { error: insertErr } = await supabase.from('fixed_schedule_slots').insert({
+            day_of_week: saved.weekday,
+            start_time: start,
+            duration_minutes: saved.duration_minutes ?? 60,
+            lesson_type: saved.lesson_type ?? 'Range',
+            is_available: true,
+            student_id: null,
+            created_by: user.id,
+            coach_id: coachId,
+            notes: 'Released from recurring schedule',
+          });
+          if (insertErr) throw insertErr;
+        }
+      }
+      if (deleteLessons) {
+        const { error: lessonsErr } = await supabase
+          .from('lessons')
+          .delete()
+          .eq('recurring_slot_id', slot.id)
+          .eq('auto_generated', true)
+          .eq('status', 'scheduled')
+          .gte('lesson_date', getCancunToday());
+        if (lessonsErr) throw lessonsErr;
+      }
+      const { error: delErr } = await supabase.from('recurring_lesson_slots').delete().eq('id', slot.id);
       if (delErr) throw delErr;
 
       toast({
-        title: 'Slot released and posted as open',
-        description: 'Students can now claim it from the open spots list.',
+        title: en ? 'Schedule deleted' : 'Horario eliminado',
+        description: keepOldTimeOpen ? (en ? 'The time is now an open spot.' : 'La hora quedó libre para otros alumnos.') : undefined,
       });
       setConfirmConvertOpen(false);
       onSaved?.();
       onOpenChange(false);
     } catch (e: any) {
-      toast({
-        title: 'Error',
-        description: e?.message ?? 'Failed to release spot',
-        variant: 'destructive',
-      });
+      toast({ title: 'Error', description: e?.message, variant: 'destructive' });
     } finally {
       setConverting(false);
     }
@@ -852,17 +954,17 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Edit recurring spot</DialogTitle>
+          <DialogTitle>{en ? 'Edit weekly schedule' : 'Editar horario fijo'}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           <div className="space-y-2">
-            <Label className="text-xs">Student *</Label>
+            <Label className="text-xs">{en ? 'Student' : 'Alumno'}</Label>
             <SearchableStudentSelect value={studentId} onValueChange={setStudentId} variant="dark" />
           </div>
 
           <div className="space-y-2">
-            <Label className="text-xs">Day of week</Label>
+            <Label className="text-xs">{en ? 'Day' : 'Día'}</Label>
             <div className="grid grid-cols-7 gap-1.5">
               {WEEKDAYS.map((d) => {
                 const active = String(d.value) === weekday;
@@ -877,9 +979,9 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
                         ? 'bg-[#F0C040] text-[#1a1405] border-[#F0C040]'
                         : 'bg-transparent text-ivory/70 border-ivory/20 hover:border-ivory/40')
                     }
-                    title={d.full}
+                    aria-pressed={active}
                   >
-                    {d.label}
+                    {en ? d.label : WEEKDAYS_ES[d.value]}
                   </button>
                 );
               })}
@@ -888,11 +990,11 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label className="text-xs">Start time</Label>
+              <Label className="text-xs">{en ? 'Time' : 'Hora'}</Label>
               <HourPicker value={startTime} onChange={(v) => setStartTime(v)} className="w-full" />
             </div>
             <div className="space-y-2">
-              <Label className="text-xs">Duration (min)</Label>
+              <Label className="text-xs">{en ? 'Duration (min)' : 'Duración (min)'}</Label>
               <Select value={duration} onValueChange={setDuration}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -930,7 +1032,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
           )}
 
           <div className="space-y-2">
-            <Label className="text-xs">Lesson type</Label>
+            <Label className="text-xs">{en ? 'Lesson type' : 'Tipo de clase'}</Label>
             <Select value={lessonType} onValueChange={setLessonType}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -940,23 +1042,24 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             </Select>
           </div>
 
-          <div className="space-y-2">
-            <Label className="text-xs">
-              Auto-deduct from package <span className="text-red-400">*</span>
-              {studentId && !loadingPackages && (
-                <span className="text-ivory/40 ml-1">· {selectablePackages.length} available</span>
-              )}
-            </Label>
-            <Select value={packageId} onValueChange={setPackageId} disabled={!studentId || loadingPackages || selectablePackages.length === 0 || noPackageOverride}>
-              <SelectTrigger>
+          <PayModeField
+            mode={perClass ? 'per_class' : 'package'}
+            onModeChange={(v) => setPerClass(v === 'per_class')}
+            price={price}
+            onPriceChange={setPrice}
+          >
+            <Select
+              value={packageId}
+              onValueChange={(v) => { setPackageId(v); setPackageTouched(true); }}
+              disabled={!studentId || loadingPackages || selectablePackages.length === 0}
+            >
+              <SelectTrigger aria-label={en ? 'Package' : 'Paquete'}>
                 <SelectValue placeholder={
-                  noPackageOverride
-                    ? 'No package — pay later'
-                    : loadingPackages
-                    ? 'Loading packages…'
+                  loadingPackages
+                    ? en ? 'Loading packages…' : 'Cargando paquetes…'
                     : selectablePackages.length === 0
-                      ? 'No packages with lessons remaining — create one first'
-                      : 'Select a package'
+                    ? en ? 'No package with classes left' : 'Sin paquete con clases disponibles'
+                    : en ? 'Pick a package' : 'Elige un paquete'
                 } />
               </SelectTrigger>
               <SelectContent>
@@ -969,55 +1072,68 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             </Select>
             {packageId && sharedMembersByPkg[packageId]?.length > 0 && (
               <p className="text-[11px] text-[#F0C040]/90 leading-snug">
-                👥 Shared with: <span className="font-medium">{sharedMembersByPkg[packageId].join(', ')}</span> — every auto-generated lesson will count once and show on every member's profile.
+                {en ? 'Shared with' : 'Compartido con'}: <span className="font-medium">{sharedMembersByPkg[packageId].join(', ')}</span>
               </p>
             )}
-            {studentId && !loadingPackages && packages.length === 0 && !noPackageOverride && (
-              <p className="text-[11px] text-red-400">
-                This student has no package with lessons remaining. Add one in their profile before saving this spot.
+            {studentId && !loadingPackages && !packagesFailed && !packageId && selectablePackages.length === 0 && (
+              <p className="text-[11px] text-ivory/60 leading-snug">
+                {en
+                  ? 'The time is kept, but no classes are scheduled until they have a package.'
+                  : 'Se le guarda su hora, pero no se le agendan clases hasta que tenga un paquete.'}
               </p>
             )}
+          </PayModeField>
 
-            <label className="flex items-start gap-2 text-xs text-ivory/80 cursor-pointer pt-1">
-              <Checkbox
-                checked={noPackageOverride}
-                onCheckedChange={(v) => {
-                  const next = v === true;
-                  setNoPackageOverride(next);
-                  if (next) setPackageId('');
-                  if (!next) setNoPackageIntentional(false);
-                }}
-                className="mt-0.5"
-              />
-              <span>
-                Override — no package yet (student will pay later).{' '}
-                <span className="text-amber-300/90">Lessons will not auto-deduct until you link a package.</span>
-              </span>
-            </label>
-
-            {noPackageOverride && (
-              <label className="flex items-start gap-2 text-xs text-ivory/80 cursor-pointer pt-1 pl-6">
-                <Checkbox
-                  checked={noPackageIntentional}
-                  onCheckedChange={(v) => setNoPackageIntentional(v === true)}
-                  className="mt-0.5"
-                />
-                <span>
-                  Mark as permanently no-package{' '}
-                  <span className="text-ivory/60">(exclude from warnings and auto-generate lessons without a package).</span>
-                </span>
-              </label>
-            )}
-          </div>
-
-          <label className="flex items-center gap-2 text-xs text-ivory/70 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={updateFuture}
-              onChange={(e) => setUpdateFuture(e.target.checked)}
-            />
-            Replace future auto-generated lessons with the new schedule
-          </label>
+          {showApplyFrom && (
+            <div className="space-y-2 rounded-md border border-ivory/15 bg-white/5 p-3">
+              <Label className="text-xs">{en ? 'When does the change start?' : '¿Desde cuándo aplica el cambio?'}</Label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['now', 'keep'] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={applyMode === v}
+                    onClick={() => setApplyMode(v)}
+                    className={
+                      'min-h-9 rounded-md text-xs font-medium border transition-colors px-1 ' +
+                      (applyMode === v
+                        ? 'bg-[#F0C040] text-[#1a1405] border-[#F0C040]'
+                        : 'bg-transparent text-ivory/70 border-ivory/20 hover:border-ivory/40')
+                    }
+                  >
+                    {v === 'now' ? (en ? 'From today' : 'Desde hoy') : en ? 'From another date' : 'Desde otra fecha'}
+                  </button>
+                ))}
+              </div>
+              {applyMode === 'keep' && (
+                <div className="space-y-1">
+                  <DateField
+                    value={effectiveDate}
+                    min={getCancunToday()}
+                    onChange={(e) => setEffectiveDate(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                  <p className="text-[11px] text-ivory/60 leading-snug">
+                    {en ? 'Classes before that date stay as they are.' : 'Las clases antes de esa fecha se quedan como están.'}
+                  </p>
+                </div>
+              )}
+              {applyMode === 'now' && timeChanged && slot && (
+                <label className="flex items-start gap-2 text-xs text-ivory/80 cursor-pointer pt-1">
+                  <Checkbox
+                    checked={keepOldTimeOpen}
+                    onCheckedChange={(v) => setKeepOldTimeOpen(v === true)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    {en
+                      ? `Leave the previous time (${WD_LABEL[slot.weekday]} ${fmt12(normalizeTime(slot.start_time))}) open for other students`
+                      : `Dejar libre su hora anterior (${WEEKDAYS_ES[slot.weekday].toLowerCase()} ${fmt12(normalizeTime(slot.start_time))}) para otros alumnos`}
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
 
           {segmentEdit && pendingMove && (
             <div className="space-y-2 rounded-md border border-[#F0C040]/30 bg-[#F0C040]/5 px-3 py-2">
@@ -1081,7 +1197,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             !showStartsOnEditor && (
               <div className="flex items-center justify-between gap-2 rounded-md border border-[#F0C040]/30 bg-[#F0C040]/5 px-3 py-2">
                 <p className="text-[11px] text-[#F0C040] leading-snug">
-                  Start date: {startsOnShortLabel(String(slot.starts_on).substring(0, 10))}
+                  {en ? 'Starts' : 'Empieza'}: {formatShortDate(String(slot.starts_on).substring(0, 10), en ? 'en' : 'es')}
                 </p>
                 <Button
                   size="sm"
@@ -1089,7 +1205,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
                   className="h-6 px-2 text-[11px] flex-shrink-0"
                   onClick={() => setShowStartsOnEditor(true)}
                 >
-                  Edit start date
+                  {en ? 'Edit start date' : 'Cambiar inicio'}
                 </Button>
               </div>
             )}
@@ -1097,7 +1213,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             <StartsOnField value={startsOnDraft} onChange={setStartsOnDraft} labelClassName="text-xs" />
           )}
 
-          {studentId === slot?.student_id && afterPackage.node}
+          {studentId === slot?.student_id && !(perClass && !initialPerClass) && afterPackage.node}
 
           {/* Existing future end date: show it and let the coach edit just that date. */}
           {!segmentEdit &&
@@ -1107,7 +1223,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             !showEndsOnEditor && (
               <div className="flex items-center justify-between gap-2 rounded-md border border-[#F0C040]/30 bg-[#F0C040]/5 px-3 py-2">
                 <p className="text-[11px] text-[#F0C040] leading-snug">
-                  End date: {startsOnShortLabel(String(slot.ends_on).substring(0, 10))}
+                  {en ? 'End date' : 'Fecha final'}: {formatShortDate(String(slot.ends_on).substring(0, 10), en ? 'en' : 'es')}
                 </p>
                 <Button
                   size="sm"
@@ -1115,7 +1231,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
                   className="h-6 px-2 text-[11px] flex-shrink-0"
                   onClick={() => setShowEndsOnEditor(true)}
                 >
-                  Edit end date
+                  {en ? 'Edit end date' : 'Cambiar fecha final'}
                 </Button>
               </div>
             )}
@@ -1125,7 +1241,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             !showEndsOnEditor && (
               <div className="flex items-center justify-between gap-2 rounded-md border border-ivory/15 bg-white/5 px-3 py-2">
                 <p className="text-[11px] text-ivory/70 leading-snug">
-                  No end date — lessons run until the package lasts.
+                  {en ? 'No end date' : 'Sin fecha final'}
                 </p>
                 <Button
                   size="sm"
@@ -1133,7 +1249,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
                   className="h-6 px-2 text-[11px] flex-shrink-0"
                   onClick={() => setShowEndsOnEditor(true)}
                 >
-                  Add end date
+                  {en ? 'Add end date' : 'Agregar fecha final'}
                 </Button>
               </div>
             )}
@@ -1141,111 +1257,53 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             <EndsOnField value={endsOnDraft} onChange={setEndsOnDraft} min={endsOnMin} labelClassName="text-xs" />
           )}
 
-          {!segmentEdit && (
-            <div className="space-y-2 rounded-md border border-ivory/15 bg-white/5 p-3">
-              <Label className="text-xs">Starting from</Label>
-              <div className="grid grid-cols-3 gap-2">
-                {(['now', 'keep', 'wipe'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setApplyMode(m)}
-                    className={
-                      'h-9 rounded-md text-[11px] font-medium border transition-colors px-1 ' +
-                      (applyMode === m
-                        ? 'bg-[#F0C040] text-[#1a1405] border-[#F0C040]'
-                        : 'bg-transparent text-ivory/70 border-ivory/20 hover:border-ivory/40')
-                    }
-                  >
-                    {m === 'now'
-                      ? 'Today'
-                      : m === 'keep'
-                      ? 'Keep scheduled'
-                      : 'Delete scheduled'}
-                  </button>
-                ))}
-              </div>
-              {applyMode !== 'now' && (
-                <div className="space-y-1">
-                  <DateField
-                    value={effectiveDate}
-                    min={getCancunToday()}
-                    onChange={(e) => setEffectiveDate(e.target.value)}
-                    className="h-9 text-xs"
-                  />
-                  <p className="text-[11px] text-ivory/50 leading-snug">
-                    {applyMode === 'keep'
-                      ? 'Lessons before this date stay on the current time; from this date on they use the new day/time. Nothing extra is generated — the package total is unchanged.'
-                      : 'All future scheduled lessons are deleted; the new day/time starts on this date. Completed, no-show and cancelled lessons are never touched.'}
-                  </p>
-                </div>
-              )}
-
-              {applyMode === 'now' && (
-                <label className="flex items-start gap-2 text-xs text-ivory/80 cursor-pointer pt-1">
-                  <Checkbox
-                    checked={keepOldTimeOpen}
-                    onCheckedChange={(v) => setKeepOldTimeOpen(v === true)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    Keep the previous time ({WEEKDAYS.find((d) => d.value === slot?.weekday)?.label}{' '}
-                    {slot ? normalizeTime(slot.start_time) : ''}) open for other students{' '}
-                    <span className="text-ivory/50">— it stays on the calendar as an open spot.</span>
-                  </span>
-                </label>
-              )}
-            </div>
-          )}
-
-
-
-          <div className="pt-2 border-t border-ivory/10">
-            <button
-              type="button"
-              onClick={() => setConfirmConvertOpen(true)}
-              disabled={saving || converting}
-              className="w-full flex items-center justify-center gap-2 rounded-md border border-amber-400/40 bg-amber-400/10 hover:bg-amber-400/20 text-amber-200 text-xs font-medium py-2 transition-colors disabled:opacity-50"
-            >
-              <UserMinus className="h-3.5 w-3.5" />
-              Release as open spot (no student)
-            </button>
-            <p className="text-[11px] text-ivory/50 mt-1.5 leading-snug">
-              Removes the student from this weekly slot and posts it as an open spot Scratch / Pro members can claim.
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={() => { setKeepOldTimeOpen(true); setConfirmConvertOpen(true); }}
+            disabled={saving || converting}
+            className="inline-flex min-h-9 items-center gap-1.5 text-xs text-red-300 underline underline-offset-2 hover:text-red-200 disabled:opacity-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {en ? 'Delete schedule' : 'Eliminar horario'}
+          </button>
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving} className="border-white/10 bg-white/5 text-[#F5F0E8] hover:bg-white/10 hover:text-[#F5F0E8] rounded-full">Cancel</Button>
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving} className="border-white/10 bg-white/5 text-[#F5F0E8] hover:bg-white/10 hover:text-[#F5F0E8] rounded-full">{en ? 'Cancel' : 'Cancelar'}</Button>
           <Button onClick={() => handleSave()} disabled={saving} className="bg-[#F0C040] hover:bg-[#F0C040]/90 text-[#1a1405] rounded-full font-semibold">
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-            Save changes
+            {en ? 'Save' : 'Guardar'}
           </Button>
         </DialogFooter>
 
         <AlertDialog open={confirmConvertOpen} onOpenChange={setConfirmConvertOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Release this recurring spot?</AlertDialogTitle>
+              <AlertDialogTitle>{en ? 'Delete this weekly schedule?' : '¿Eliminar este horario fijo?'}</AlertDialogTitle>
               <AlertDialogDescription>
-                The student will be removed from this weekly slot, and any future auto-generated lessons
-                from it will be deleted. The slot will be posted as an open recurring spot that
-                Scratch and Pro members can claim.
+                {en ? 'The student stops having this weekly time. Past classes always stay.' : 'El alumno deja de tener esta hora cada semana. Las clases pasadas siempre se quedan.'}
               </AlertDialogDescription>
             </AlertDialogHeader>
+            <label className="flex items-start gap-2 text-sm cursor-pointer">
+              <Checkbox checked={keepOldTimeOpen} onCheckedChange={(v) => setKeepOldTimeOpen(v === true)} className="mt-0.5" />
+              <span>{en ? 'Leave the time open for other students' : 'Dejar la hora libre para otros alumnos'}</span>
+            </label>
+            <label className="flex items-start gap-2 text-sm cursor-pointer">
+              <Checkbox checked={deleteLessons} onCheckedChange={(v) => setDeleteLessons(v === true)} className="mt-0.5" />
+              <span>{en ? 'Also delete their scheduled classes' : 'Borrar también sus clases agendadas'}</span>
+            </label>
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={converting}>Cancel</AlertDialogCancel>
+              <AlertDialogCancel disabled={converting}>{en ? 'Cancel' : 'Cancelar'}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={(e) => {
                   e.preventDefault();
-                  handleConvertToOpen();
+                  handleDeleteSchedule();
                 }}
                 disabled={converting}
-                className="bg-amber-500 hover:bg-amber-500/90 text-black"
+                className="bg-red-600 hover:bg-red-700 text-white"
               >
                 {converting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-                Release as open spot
+                {en ? 'Delete schedule' : 'Eliminar horario'}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -1268,7 +1326,7 @@ export function EditRecurringSlotModal({ open, onOpenChange, slot, onSaved }: Pr
             newLessonType={lessonType}
             coachId={slot.coach_id ?? user?.id ?? null}
             effectiveDate={
-              isPendingSegment || (!segmentEdit && scheduleChanged && applyMode !== 'now')
+              isPendingSegment || (!segmentEdit && scheduleChanged && applyFrom !== 'now')
                 ? effectiveDate
                 : getCancunToday()
             }

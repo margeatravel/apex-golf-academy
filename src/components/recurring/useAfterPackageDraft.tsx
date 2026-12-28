@@ -146,7 +146,6 @@ export function useAfterPackageDraft(slotId: string | null | undefined, open: bo
   const hasPackage = !!state;
   const options: Array<[Choice, string]> = hasPackage
     ? [
-        ['none', en ? 'Undecided' : 'Sin decidir'],
         ['renews', en ? 'Renews' : 'Sí renueva'],
         ['ends', en ? 'Doesn’t renew' : 'No renueva'],
         ['pause', en ? 'Pause' : 'Pausa'],
@@ -180,13 +179,17 @@ export function useAfterPackageDraft(slotId: string | null | undefined, open: bo
           <span className="text-[11px] text-ivory/60">{en ? `Last class: ${last}` : `Última clase: ${last}`}</span>
         )}
       </div>
-      <div className={`grid gap-2 grid-cols-2 ${hasPackage ? 'sm:grid-cols-4' : ''}`}>
+      <div className={`grid gap-2 ${hasPackage ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {options.map(([v, label]) => (
           <button
             key={v}
             type="button"
             aria-pressed={draft.choice === v}
-            onClick={() => setDraft((d) => (v === 'pause' && initial.choice === 'pause' ? initial : { ...d, choice: v }))}
+            onClick={() => setDraft((d) =>
+              // Tapping the chosen one again leaves it undecided.
+              hasPackage && d.choice === v
+                ? { ...d, choice: 'none' }
+                : v === 'pause' && initial.choice === 'pause' ? initial : { ...d, choice: v })}
             className={pill(draft.choice === v)}
           >
             {label}

@@ -1901,7 +1901,8 @@ export default function AdminStudentDetail() {
     // Each lesson's "amount" is its own revenue field (entered by the coach).
     const unpaidLessons = (lessons as any[])
       .filter((l: any) => {
-        return l.status === 'completed'
+        // A no-show of a pay-per-class weekly student is owed too.
+        return (l.status === 'completed' || (l.status === 'no_show' && l.auto_generated))
           && !l.package_id
           && !l.imported
           && !l.payment_method;
@@ -4290,7 +4291,7 @@ export default function AdminStudentDetail() {
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {formatLessonDate({ lesson_date: l.lesson_date, lesson_time: l.lesson_time }, 'short')}
                             {' · '}{formatLessonTime({ lesson_date: l.lesson_date, lesson_time: l.lesson_time })}
-                            {' · '}<span className="text-warning font-semibold">{fmtMXN(l.amount)}</span>
+                            {' · '}<span className="text-warning font-semibold">{l.amount > 0 ? fmtMXN(l.amount) : 'Sin precio'}</span>
                           </p>
                         </div>
                         <Button

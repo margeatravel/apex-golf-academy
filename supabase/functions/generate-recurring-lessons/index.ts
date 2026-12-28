@@ -4,6 +4,8 @@
 //   then generate occurrences for NO_PACKAGE_WEEKS_AHEAD weeks ahead.
 // - Slots WITH a package_id generate exactly `classes_remaining` future occurrences
 //   (minus already-scheduled future lessons for that package), one per week.
+// - Slots that pay class by class (no_package_intentional) generate the next
+//   PER_CLASS_WEEKS_AHEAD weeks without touching any package.
 // Idempotent + non-destructive: existing occurrences are KEPT in place (same
 // row id, confirmations, notes and Google event survive regeneration); only
 // missing occurrences are inserted, and only unprotected auto-generated
@@ -25,6 +27,11 @@ const HARD_MAX_WEEKS = 104;
 // when the caller opts in (manual "Generate now"). Long horizon so the spot
 // stays populated until the admin cancels the recurring slot.
 const NO_PACKAGE_WEEKS_AHEAD = 104;
+// Students who pay class by class (no package, no_package_intentional) always have
+// their next weeks on the calendar; the nightly run keeps extending them.
+const PER_CLASS_WEEKS_AHEAD = 12;
+const paysPerClass = (s: any): boolean =>
+  s.no_package_intentional === true && !s.package_id;
 // Legacy rows with coach_id NULL belong to the default coach (set_coach_id_default).
 const DEFAULT_COACH_ID = "13480fb4-e4d2-423c-b035-c65846b061fc";
 // Campo / Playing Lesson consume 2 package credits (computePackageCounts).
@@ -512,8 +519,8 @@ Deno.serve(async (req) => {
     // match the schedule are pruned at the end (Step 3).
     const slotsToProcess = (slots ?? []).filter(
       (s: any) =>
-        s.no_package_intentional !== true &&
-        (s.package_id || includeNoPackage),
+        paysPerClass(s) ||
+        (s.no_package_intentional !== true && (s.package_id || includeNoPackage)),
     );
     // Resolve each slot's coach once: slot coach → student's assigned coach
     // → default. Inserts must carry it explicitly.
@@ -675,7 +682,10 @@ Deno.serve(async (req) => {
 
       for (const stream of streams) {
         let cursor = firstOccurrenceOnOrAfter(today, stream.weekday);
-        for (let w = 0; w < weeksToGenerate; w++) {
+        const streamWeeks = stream.noPkgIntentional && !stream.packageId
+          ? PER_CLASS_WEEKS_AHEAD
+          : weeksToGenerate;
+        for (let w = 0; w < streamWeeks; w++) {
           const dateStr = fmtDate(cursor);
           const beforeStart = (startsOn !== null && dateStr < startsOn) ||
             (pausedUntil !== null && dateStr < pausedUntil);

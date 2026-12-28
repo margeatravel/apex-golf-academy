@@ -2359,6 +2359,7 @@ export type Database = {
           notes: string | null
           package_id: string | null
           paused_until: string | null
+          per_class_price: number | null
           pending_duration_minutes: number | null
           pending_effective_date: string | null
           pending_interval_anchor: string | null
@@ -2390,6 +2391,7 @@ export type Database = {
           notes?: string | null
           package_id?: string | null
           paused_until?: string | null
+          per_class_price?: number | null
           pending_duration_minutes?: number | null
           pending_effective_date?: string | null
           pending_interval_anchor?: string | null
@@ -2421,6 +2423,7 @@ export type Database = {
           notes?: string | null
           package_id?: string | null
           paused_until?: string | null
+          per_class_price?: number | null
           pending_duration_minutes?: number | null
           pending_effective_date?: string | null
           pending_interval_anchor?: string | null
