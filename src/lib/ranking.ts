@@ -27,6 +27,8 @@ export interface LeagueRound {
   course_name: string;
   par: number;
   tee_time: string | null;
+  /** false = fecha tentativa: el alumno la ve, pero aún no puede inscribirse. */
+  date_confirmed: boolean;
 }
 /** Lo que ve cualquiera en la liga (rpc league_board). */
 export interface BoardRow {
@@ -173,6 +175,17 @@ export function computeSeason(stages: Map<string, StageRow[]>, closed: boolean):
 /** Fecha de hoy (YYYY-MM-DD) en Cancún, no en UTC. */
 export function cancunDate(d = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cancun' }).format(d);
+}
+/** Tercer viernes de cada mes, desde enero (o el mes que sigue si ya empezó el año). */
+export function tentativeFridays(year: number, count: number, today = cancunDate()): string[] {
+  const out: string[] = [];
+  for (let m = 0; out.length < count; m++) {
+    const first = new Date(Date.UTC(year, m, 1));
+    const d = 1 + ((5 - first.getUTCDay() + 7) % 7) + 14;
+    const iso = new Date(Date.UTC(year, m, d)).toISOString().slice(0, 10);
+    if (iso > today) out.push(iso);
+  }
+  return out;
 }
 export function nextRound(rounds: LeagueRound[], today = cancunDate()): LeagueRound | null {
   return sortRounds(rounds).find((r) => r.round_date >= today) ?? null;

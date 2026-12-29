@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { enUS, es as esLocale } from 'date-fns/locale';
-import { ChevronDown, Loader2, Plus, Shuffle, Trash2 } from 'lucide-react';
+import { ChevronDown, Eye, Loader2, Plus, Shuffle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -10,7 +11,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { useRankingData, RANKING_QUERY_KEY, type LeagueEntry } from '@/hooks/useRankingData';
 import {
   LEAGUE_FEE, STAGE_PRIZE_PER_PLAYER, cancunDate, computeSeason, computeStages, leagueHandicap, nextRound,
-  nineHoleStrokes, sortRounds, type LeagueRound,
+  nineHoleStrokes, sortRounds, tentativeFridays, type LeagueRound,
 } from '@/lib/ranking';
 import { CardPhoto, HolesInput, holesToText, parseHoles } from '@/components/LeagueCard';
 import { SeasonTable, StageTable } from '@/components/LeagueTables';
@@ -41,7 +42,8 @@ function parseHcp(v: string): number | null {
 
 /** Junior Golf League — vista del Coach. */
 export default function AdminRanking() {
-  const { user } = useAuth();
+  const { user, setPreviewTier } = useAuth();
+  const navigate = useNavigate();
   const { language } = useLanguage();
   const es = language === 'es';
   const L = (a: string, b: string) => (es ? a : b);
@@ -79,13 +81,18 @@ export default function AdminRanking() {
     const year = parseInt(seasonForm.year, 10);
     const total = parseInt(seasonForm.stages, 10);
     if (!seasonForm.name.trim() || !(year > 2000) || !(total >= 1 && total <= 24)) return void toast.error(L('Revisa nombre, año y número de etapas.', 'Check the name, year and number of stages.'));
-    void act(db.from('tournament_seasons').insert({ name: seasonForm.name.trim(), year, total_stages: total, course_name: 'Puerto Cancún', status: 'active', created_by: user?.id ?? null }), L('Temporada creada', 'Season created'));
+    const create = async () => {
+      const { data: s, error } = await db.from('tournament_seasons').insert({ name: seasonForm.name.trim(), year, total_stages: total, course_name: 'Puerto Cancún', status: 'active', created_by: user?.id ?? null }).select('id').single();
+      if (error) return { error };
+      return db.from('tournament_rounds').insert(tentativeFridays(year, total).map((d, i) => ({ season_id: s.id, name: `Etapa ${i + 1}`, round_date: d, tee_time: '3:30 o 4:00 pm', par: 36, course_name: 'Puerto Cancún', created_by: user?.id ?? null })));
+    };
+    void act(create(), L('Temporada y etapas creadas', 'Season and stages created'));
   };
   const createRound = async () => {
     const par = parseInt(newRound.par, 10);
     if (!season || !newRound.date || !(par >= 27 && par <= 40)) return void toast.error(L('Elige la fecha y revisa el par.', 'Pick the date and check the par.'));
     if (rounds.some((r) => r.round_date === newRound.date)) return void toast.error(L('Ya hay una etapa ese día.', 'There is already a stage that day.'));
-    if (await act(db.from('tournament_rounds').insert({ season_id: season.id, name: `Etapa ${rounds.length + 1}`, round_date: newRound.date, tee_time: newRound.tee.trim() || null, par, course_name: season.course_name, created_by: user?.id ?? null }), L('Etapa publicada', 'Stage published')))
+    if (await act(db.from('tournament_rounds').insert({ season_id: season.id, name: `Etapa ${rounds.length + 1}`, round_date: newRound.date, tee_time: newRound.tee.trim() || null, par, date_confirmed: true, course_name: season.course_name, created_by: user?.id ?? null }), L('Etapa publicada', 'Stage published')))
       setNewRound({ ...newRound, date: '' });
   };
 
@@ -108,6 +115,12 @@ export default function AdminRanking() {
                 <Stat a={L('Jugadores', 'Players')} b={String(new Set(entries.map((e) => e.student_id)).size)} />
                 <Stat a={L('Fondo anual', 'Annual fund')} b={money(paidTotal * LEAGUE_FEE.fund)} />
               </section>
+            )}
+
+            {season && (
+              <Button variant="outline" className="w-full" onClick={() => { setPreviewTier('scratch'); navigate('/ranking'); }}>
+                <Eye className="h-4 w-4" />{L('Ver como alumno', 'View as student')}
+              </Button>
             )}
 
             {(!season || closed) && (
@@ -134,19 +147,23 @@ export default function AdminRanking() {
               </section>
             )}
 
+            {season && rounds.some((r) => !r.date_confirmed) && (
+              <p className="text-sm text-ivory/80">{L('Las fechas tentativas ya las ven los alumnos. Abre cada etapa y confirma su fecha para que se puedan inscribir.', 'Students already see the tentative dates. Open each stage and confirm its date so they can sign up.')}</p>
+            )}
+
             {season && rounds.map((round, i) => (
               <Stage
                 key={round.id} round={round} stageNo={i + 1} es={es} busy={busy} act={act} setAsk={setAsk}
                 entries={entries.filter((e) => e.round_id === round.id)} all={entries}
-                results={stages.get(round.id) ?? []} seasonId={season.id} closed={closed}
+                results={stages.get(round.id) ?? []} siblings={rounds} seasonId={season.id} closed={closed}
                 open={open === round.id} toggle={() => setOpenId(open === round.id ? null : round.id)}
               />
             ))}
 
-            {season && ranking.length > 0 && (
+            {season && (
               <section className="space-y-3">
                 <h2 className="text-ivory font-semibold">{L('Ranking anual', 'Annual ranking')}</h2>
-                <SeasonTable rows={ranking} es={es} />
+                {ranking.length > 0 ? <SeasonTable rows={ranking} es={es} /> : <p className="text-sm text-ivory/80">{L('Se llena solo cuando apruebes las tarjetas de la primera etapa.', 'It fills in once you approve the first stage’s cards.')}</p>}
               </section>
             )}
             {season && rounds.length > 0 && (
@@ -191,9 +208,9 @@ const Field = ({ id, label, children }: { id?: string; label: string; children: 
   <div className="space-y-1.5"><Label htmlFor={id} className="text-ivory/80 text-sm">{label}</Label>{children}</div>
 );
 
-function Stage({ round, stageNo, entries, all, results, seasonId, closed, es, busy, act, setAsk, open, toggle }: {
+function Stage({ round, stageNo, entries, all, results, siblings, seasonId, closed, es, busy, act, setAsk, open, toggle }: {
   round: LeagueRound; stageNo: number; entries: LeagueEntry[]; all: LeagueEntry[]; results: ReturnType<typeof computeStages> extends Map<string, infer R> ? R : never;
-  seasonId: string; closed: boolean; es: boolean; busy: boolean;
+  siblings: LeagueRound[]; seasonId: string; closed: boolean; es: boolean; busy: boolean;
   act: (q: PromiseLike<{ error: any }>, ok: string) => Promise<boolean>; setAsk: (a: Ask) => void; open: boolean; toggle: () => void;
 }) {
   const L = (a: string, b: string) => (es ? a : b);
@@ -225,7 +242,7 @@ function Stage({ round, stageNo, entries, all, results, seasonId, closed, es, bu
       <button type="button" aria-expanded={open} onClick={toggle} className="w-full flex items-center gap-3 px-4 py-3 text-left">
         <span className="flex-1 min-w-0">
           <span className="block text-ivory font-semibold">{round.name} · {date}</span>
-          <span className="block text-ivory/70 text-sm">{entries.length} {L('confirmados', 'confirmed')} · {paid} {L('pagados', 'paid')}</span>
+          <span className="block text-ivory/70 text-sm">{round.date_confirmed ? '' : `${L('Fecha tentativa', 'Tentative date')} · `}{entries.length} {L('confirmados', 'confirmed')} · {paid} {L('pagados', 'paid')}</span>
         </span>
         {(review.length > 0 || noHcp > 0) && <span className="rounded-full bg-gold-accent text-black text-xs font-semibold px-2.5 py-1">{review.length + noHcp} {L('por revisar', 'to review')}</span>}
         <ChevronDown className={`h-5 w-5 text-ivory/60 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -233,6 +250,7 @@ function Stage({ round, stageNo, entries, all, results, seasonId, closed, es, bu
 
       {open && (
         <div className="border-t border-white/10 p-4 space-y-5">
+          {!closed && results.length === 0 && <StageDate key={round.round_date + round.date_confirmed} round={round} siblings={siblings} es={es} busy={busy} act={act} />}
           {review.map((e) => (
             <CardReview key={e.id} entry={e} es={es} busy={busy} act={act} />
           ))}
@@ -329,6 +347,35 @@ function Stage({ round, stageNo, entries, all, results, seasonId, closed, es, bu
         </div>
       )}
     </section>
+  );
+}
+
+/** Fecha, salidas y par. Guardar confirma la fecha y abre la inscripción. */
+function StageDate({ round, siblings, es, busy, act }: { round: LeagueRound; siblings: LeagueRound[]; es: boolean; busy: boolean; act: (q: PromiseLike<{ error: any }>, ok: string) => Promise<boolean> }) {
+  const L = (a: string, b: string) => (es ? a : b);
+  const [f, setF] = useState({ date: round.round_date, tee: round.tee_time ?? '', par: String(round.par) });
+  const i = siblings.findIndex((r) => r.id === round.id);
+  const save = () => {
+    const par = parseInt(f.par, 10);
+    if (!f.date || !(par >= 27 && par <= 40)) return void toast.error(L('Revisa la fecha y el par.', 'Check the date and par.'));
+    const prev = siblings[i - 1];
+    const next = siblings[i + 1];
+    if ((prev && f.date <= prev.round_date) || (next && f.date >= next.round_date))
+      return void toast.error(L('La fecha tiene que quedar entre la etapa anterior y la siguiente. Cambia primero la otra.', 'The date must fall between the previous and next stages. Change the other one first.'));
+    void act(db.from('tournament_rounds').update({ round_date: f.date, tee_time: f.tee.trim() || null, par, date_confirmed: true }).eq('id', round.id),
+      round.date_confirmed ? L('Cambios guardados', 'Changes saved') : L('Fecha confirmada. Ya se pueden inscribir.', 'Date confirmed. Sign-up is open.'));
+  };
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <Field label={L('Fecha', 'Date')}><DateField value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} className={`${field} w-full`} /></Field>
+        <Field id={`t-${round.id}`} label={L('Salidas', 'Tee times')}><Input id={`t-${round.id}`} className={field} value={f.tee} onChange={(e) => setF({ ...f, tee: e.target.value })} /></Field>
+        <Field id={`p-${round.id}`} label={L('Par de los 9 hoyos', 'Par for 9 holes')}><Input id={`p-${round.id}`} inputMode="numeric" className={field} value={f.par} onChange={(e) => setF({ ...f, par: e.target.value })} /></Field>
+      </div>
+      <Button className={round.date_confirmed ? '' : gold} variant={round.date_confirmed ? 'outline' : 'default'} disabled={busy} onClick={save}>
+        {round.date_confirmed ? L('Guardar cambios', 'Save changes') : L('Confirmar fecha y abrir inscripción', 'Confirm date and open sign-up')}
+      </Button>
+    </div>
   );
 }
 

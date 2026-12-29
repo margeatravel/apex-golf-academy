@@ -28,6 +28,7 @@ import CompareSwings from '@/pages/CompareSwings';
 import Notifications from '@/pages/Notifications';
 import VideoUpload from '@/pages/VideoUpload';
 import FamilyChildView from '@/pages/FamilyChildView';
+import StudentRanking from '@/pages/StudentRanking';
 import StudentFamily from '@/pages/StudentFamily';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -154,6 +155,7 @@ export default function AdminStudentPreview() {
             <Route path="/pro-zone/swing-analysis" element={<ProZoneGate><ProZoneSwingAnalysis /></ProZoneGate>} />
             <Route path="/pro-zone/:category" element={<ProZoneGate><ProZoneCategory /></ProZoneGate>} />
             <Route path="/notifications" element={<Notifications />} />
+            <Route path="/ranking" element={<StudentRanking />} />
             <Route path="/family" element={<StudentFamily />} />
             <Route path="/family/:childId" element={<PreviewFamilyChild />} />
             <Route path="*" element={<PreviewUnavailable />} />

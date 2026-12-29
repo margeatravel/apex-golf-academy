@@ -10,7 +10,7 @@ import { computeSeason, computeStages, nextRound } from '@/lib/ranking';
 export function RankingHomeCard() {
   const { language } = useLanguage();
   const es = language === 'es';
-  const { data } = useRankingData();
+  const { data } = useRankingData(true);
   if (!data?.season || data.rounds.length === 0) return null;
   const { season, rounds, board, entries, players } = data;
 

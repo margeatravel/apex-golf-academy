@@ -29,7 +29,7 @@ export default function StudentRanking() {
   const L = (a: string, b: string) => (es ? a : b);
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { data, isLoading, isError } = useRankingData();
+  const { data, isLoading, isError } = useRankingData(true);
   const [picked, setPicked] = useState<string | null>(null);
   const [stagePick, setStagePick] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,6 +73,7 @@ export default function StudentRanking() {
   const refresh = () => qc.invalidateQueries({ queryKey: RANKING_QUERY_KEY });
   const attend = async (yes: boolean) => {
     if (!upcoming || !pid) return;
+    if (data?.viewOnly) return void toast.info(L('Vista previa: esto lo toca el alumno. Tú puedes agregarlo desde tu Ranking.', 'Preview: the student does this. You can add them from your Ranking page.'));
     setBusy(true);
     const { error } = await db.rpc('league_set_attendance', { p_round: upcoming.id, p_student: pid, p_attending: yes });
     setBusy(false);
@@ -133,7 +134,7 @@ export default function StudentRanking() {
                 <h2 className={h2}>{L('Próxima etapa', 'Next stage')}: {upcoming.name}</h2>
                 <p className="flex items-start gap-2 text-sm text-ivory/80">
                   <Calendar className="h-4 w-4 mt-0.5 shrink-0" />
-                  <span>{day(upcoming.round_date)}{upcoming.tee_time ? ` · ${upcoming.tee_time}` : ''}<br />{upcoming.course_name}</span>
+                  <span>{day(upcoming.round_date)}{upcoming.tee_time ? ` · ${upcoming.tee_time}` : ''}<br />{upcoming.course_name}{!upcoming.date_confirmed && <><br /><span className="text-gold-accent">{L('Fecha tentativa', 'Tentative date')}</span></>}</span>
                 </p>
                 {entry ? (
                   <>
@@ -160,6 +161,8 @@ export default function StudentRanking() {
                       <Button variant="outline" disabled={busy} onClick={() => attend(false)}>{L('Cancelar asistencia', 'Cancel attendance')}</Button>
                     )}
                   </>
+                ) : player?.can_join && !upcoming.date_confirmed ? (
+                  <p className="text-sm text-ivory/80">{L('La inscripción se abre cuando tu Coach confirme la fecha.', 'Sign-up opens once your Coach confirms the date.')}</p>
                 ) : player?.can_join ? (
                   <>
                     <p className="text-sm text-ivory/80">{L('Cuota por etapa', 'Fee per stage')}: ${LEAGUE_FEE.total}. {L('Se paga con tu Coach.', 'Pay your Coach.')}</p>
@@ -183,7 +186,7 @@ export default function StudentRanking() {
                   <>
                     {cardEntry.card_status === 'submitted' && <p className="text-sm text-ivory/80">{L('Enviada. Los puntos salen cuando tu Coach la apruebe.', 'Sent. Points show once your Coach approves it.')}</p>}
                     {cardEntry.card_status === 'returned' && <p className="text-sm text-gold-accent">{L('Tu Coach te pidió corregirla. Revisa los hoyos y la foto, y vuelve a enviarla.', 'Your Coach asked for a correction. Check the holes and photo, then send it again.')}</p>}
-                    <CardForm key={cardEntry.id + pid} round={cardRound} studentId={pid} holes={cardEntry.holes} path={cardEntry.card_path} sent={cardEntry.card_status === 'submitted'} es={es} onSaved={refresh} />
+                    <CardForm key={cardEntry.id + pid} round={cardRound} studentId={pid} holes={cardEntry.holes} path={cardEntry.card_path} viewOnly={!!data?.viewOnly} sent={cardEntry.card_status === 'submitted'} es={es} onSaved={refresh} />
                   </>
                 )}
               </section>
@@ -193,6 +196,18 @@ export default function StudentRanking() {
               <h2 className={h2}>{L('Ranking anual', 'Annual ranking')}</h2>
               {ranking.length ? <SeasonTable rows={ranking} mine={mineIds} es={es} /> : <p className="text-sm text-ivory/70">{L('Aún no hay resultados.', 'No results yet.')}</p>}
               <p className="text-sm text-ivory/70">{L('Fondo anual para premios', 'Annual prize fund')}: <b className="text-ivory">${fund.toLocaleString('es-MX')}</b></p>
+            </section>
+
+            <section className="space-y-2">
+              <h2 className={h2}>{L('Calendario', 'Calendar')}</h2>
+              <ul className="rounded-lg border border-white/10 bg-white/5 px-4 text-sm">
+                {rounds.map((r) => (
+                  <li key={r.id} className="flex justify-between gap-3 py-2.5 border-b border-white/10 last:border-0">
+                    <span className="text-ivory">{r.name}</span>
+                    <span className="text-right text-ivory/80">{day(r.round_date)}{!r.date_confirmed && ` · ${L('tentativa', 'tentative')}`}</span>
+                  </li>
+                ))}
+              </ul>
             </section>
 
             {shown && (
@@ -242,8 +257,8 @@ const Line = ({ a, b }: { a: string; b: number }) => (
   <p className="flex justify-between gap-3"><span>{a}</span><b className="text-ivory">{b}</b></p>
 );
 
-function CardForm({ round, studentId, holes, path, sent, es, onSaved }: {
-  round: LeagueRound; studentId: string; holes: number[] | null; path: string | null; sent: boolean; es: boolean; onSaved: () => void;
+function CardForm({ round, studentId, holes, path, sent, viewOnly, es, onSaved }: {
+  round: LeagueRound; studentId: string; holes: number[] | null; path: string | null; sent: boolean; viewOnly: boolean; es: boolean; onSaved: () => void;
 }) {
   const L = (a: string, b: string) => (es ? a : b);
   const [vals, setVals] = useState(holesToText(holes));
@@ -251,6 +266,7 @@ function CardForm({ round, studentId, holes, path, sent, es, onSaved }: {
   const [busy, setBusy] = useState(false);
 
   const send = async () => {
+    if (viewOnly) return void toast.info(L('Vista previa: la tarjeta la envía el alumno. Tú puedes capturar el score desde tu Ranking.', 'Preview: the student sends the card. You can enter the score from your Ranking page.'));
     const h = parseHoles(vals);
     if (!h) return void toast.error(L('Escribe el score de los 9 hoyos.', 'Enter the score for all 9 holes.'));
     if (!file && !path) return void toast.error(L('Falta la foto de tu tarjeta firmada.', 'The photo of your signed card is missing.'));
