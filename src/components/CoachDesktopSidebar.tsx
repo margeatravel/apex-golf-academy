@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Home, CalendarDays, Repeat, DollarSign, Users, Inbox, Settings, LinkIcon, CreditCard, BookOpen, Share2, Hash, ShieldCheck, ChevronDown } from 'lucide-react';
+import { Home, CalendarDays, Repeat, DollarSign, Users, Inbox, Settings, LinkIcon, CreditCard, BookOpen, Share2, Hash, Medal, ShieldCheck, ChevronDown } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { InviteFriendModal } from '@/components/InviteFriendModal';
@@ -51,6 +51,7 @@ export function CoachDesktopSidebar() {
     { label: t('admin.navStudents'), Icon: Users, path: '/admin/students', also: ['/admin/student/'] },
     { label: t('admin.navRevenue'), Icon: DollarSign, path: '/admin/revenue', color: GOLD },
     { label: es ? 'Bandeja de entrada' : 'Inbox', Icon: Inbox, path: '/admin/inbox' },
+    ...(effectiveIsAdmin ? [{ label: 'Ranking', Icon: Medal, path: '/admin/ranking', color: GOLD }] : []),
   ];
   const management: Entry[] = [
     { label: 'Google Calendar & Stripe', Icon: LinkIcon, path: effectiveIsAdmin ? '/admin/integrations' : '/admin/integrations/google-calendar' },

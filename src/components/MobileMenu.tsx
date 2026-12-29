@@ -230,7 +230,7 @@ export function MobileMenu({ isCoach, onSignOut, currentView }: MobileMenuProps)
                   </button>
                   {/* Ranking · Junior Golf Series (5 dic 2026) — solo el admin. */}
                   {isAdmin && (
-                    <button onClick={() => handleNavigation('/admin/ranking')} className={`flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
+                    <button onClick={() => handleNavigation('/admin/ranking')} className={`coach-menu-dup flex items-center gap-3 ${coachNavRowH} px-5 text-left text-ivory/80 hover:text-ivory hover:bg-white/10 transition-colors`}>
                       <Medal className="h-5 w-5 text-gold-accent" />
                       <span className="font-medium">Ranking</span>
                     </button>

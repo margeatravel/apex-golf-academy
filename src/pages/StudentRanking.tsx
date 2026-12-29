@@ -2,12 +2,14 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
+import { enUS, es } from 'date-fns/locale';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useRankingData, RANKING_QUERY_KEY } from '@/hooks/useRankingData';
 import {
   RANKING_CATEGORIES,
+  cancunDate,
   computeRoundStandings,
   computeSeasonStandings,
   hasRankingAccess,
@@ -22,13 +24,12 @@ import { LogRoundModal, type CourseRow } from '@/components/LogRoundModal';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Calendar, Loader2, Trophy } from 'lucide-react';
 import { toast } from 'sonner';
-import { localeFor } from '@/lib/uiLocale';
 import { ApexMark } from '@/components/ApexBrand';
 import { LanguageToggle } from '@/components/LanguageToggle';
 
 function fmtDate(dateStr: string, language: string, pattern = 'EEEE d MMMM yyyy') {
   try {
-    return format(new Date(`${dateStr}T12:00:00`), pattern, { locale: localeFor(language) });
+    return format(new Date(`${dateStr}T12:00:00`), pattern, { locale: language === 'es' ? es : enUS });
   } catch {
     return dateStr;
   }
@@ -105,7 +106,7 @@ export default function StudentRanking() {
     scores: [],
   };
 
-  const [cat, setCat] = useState<RankingCategory>('8-10');
+  const [cat, setCat] = useState<RankingCategory | null>(null);
   const [scoreModalOpen, setScoreModalOpen] = useState(false);
   const [scoreRound, setScoreRound] = useState<RankingRound | null>(null);
   const [editingRound, setEditingRound] = useState<any | null>(null);
@@ -124,7 +125,7 @@ export default function StudentRanking() {
   }, [entries, myId]);
 
   // La pestaña por defecto es la categoría del alumno (si está en la serie).
-  const activeCat: RankingCategory = myConfirmedCategory ?? cat;
+  const activeCat: RankingCategory = cat ?? myConfirmedCategory ?? '8-10';
 
   const upcoming = useMemo(() => nextRound(rounds), [rounds]);
   const lastPlayed = useMemo(() => lastPlayedRound(rounds, scores), [rounds, scores]);
@@ -139,13 +140,17 @@ export default function StudentRanking() {
   const scoreFor = (roundId: string) =>
     scores.find((s) => s.tournament_round_id === roundId && s.student_id === myId) ?? null;
 
-  // La jugada para subir score: la próxima si estoy inscrito confirmado,
-  // si no la última jugada con inscripción confirmada sin score.
+  // La jugada para subir score: la más reciente ya jugada (hoy incluido) en la
+  // que estoy confirmado; si no hay, la próxima.
   const scoreTarget: RankingRound | null = useMemo(() => {
+    const today = cancunDate();
+    const played = rounds
+      .filter((r) => r.round_date <= today && entryFor(r.id)?.status === 'confirmed')
+      .sort((a, b) => b.round_date.localeCompare(a.round_date));
+    if (played[0]) return played[0];
     if (upcoming && entryFor(upcoming.id)?.status === 'confirmed') return upcoming;
-    if (lastPlayed && entryFor(lastPlayed.id)?.status === 'confirmed') return lastPlayed;
     return null;
-  }, [upcoming, lastPlayed, entries, myId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [upcoming, rounds, entries, myId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = () => qc.invalidateQueries({ queryKey: RANKING_QUERY_KEY });
 

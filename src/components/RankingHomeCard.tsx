@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
+import { enUS, es } from 'date-fns/locale';
 import { ChevronRight, Trophy } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -10,7 +11,6 @@ import {
   hasRankingAccess,
   nextRound,
 } from '@/lib/ranking';
-import { localeFor } from '@/lib/uiLocale';
 
 /**
  * Ranking · Junior Golf Series — tarjeta compacta en el Home del alumno
@@ -68,7 +68,7 @@ export function RankingHomeCard() {
   let shortDate: string;
   try {
     shortDate = format(new Date(`${upcoming.round_date}T12:00:00`), 'EEE d MMM', {
-      locale: localeFor(language),
+      locale: language === 'es' ? es : enUS,
     });
   } catch {
     shortDate = upcoming.round_date;

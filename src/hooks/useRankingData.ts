@@ -75,15 +75,10 @@ export function useRankingData() {
         )) ?? [];
       const scores =
         (await safe<RankingScore[]>(() =>
-          supabase
-            .from('golf_rounds')
-            .select(
-              'id, student_id, tournament_round_id, total_score, played_on, tees',
-            )
-            .in('tournament_round_id', roundIds),
+          (supabase as any).rpc('get_ranking_scores', { p_season_id: season.id }),
         )) ?? [];
 
-      return { season, rounds, entries, scores };
+      return { season, rounds, entries, scores: Array.isArray(scores) ? scores : [] };
     },
   });
 }

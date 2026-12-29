@@ -128,8 +128,11 @@ export function computeRoundStandings(
     });
   }
   rows.sort((a, b) => a.net - b.net || a.gross - b.gross || a.player_name.localeCompare(b.player_name));
-  rows.forEach((r, i) => {
-    r.position = i + 1;
+  // El lugar (y sus puntos) es dentro de la categoría, no entre todas.
+  const placed = new Map<RankingCategory, number>();
+  rows.forEach((r) => {
+    r.position = (placed.get(r.category) ?? 0) + 1;
+    placed.set(r.category, r.position);
     r.points = pointsForPosition(r.position);
   });
   return rows;
@@ -172,13 +175,22 @@ export function computeSeasonStandings(
   }
   const out = [...totals.values()];
   out.sort((a, b) => b.points - a.points || b.rounds_played - a.rounds_played || a.player_name.localeCompare(b.player_name));
-  out.forEach((r, i) => { r.position = i + 1; });
+  const placed = new Map<RankingCategory, number>();
+  out.forEach((r) => {
+    r.position = (placed.get(r.category) ?? 0) + 1;
+    placed.set(r.category, r.position);
+  });
   return out;
+}
+
+/** Fecha de hoy (YYYY-MM-DD) en Cancún, no en UTC. */
+export function cancunDate(d = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cancun' }).format(d);
 }
 
 /** La próxima jugada: la más cercana con fecha de hoy en adelante. */
 export function nextRound(rounds: RankingRound[], today = new Date()): RankingRound | null {
-  const todayStr = today.toISOString().slice(0, 10);
+  const todayStr = cancunDate(today);
   const upcoming = rounds
     .filter((r) => r.round_date >= todayStr)
     .sort((a, b) => a.round_date.localeCompare(b.round_date));
