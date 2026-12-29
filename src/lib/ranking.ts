@@ -176,10 +176,11 @@ export function computeSeason(stages: Map<string, StageRow[]>, closed: boolean):
 export function cancunDate(d = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cancun' }).format(d);
 }
-/** Tercer viernes de cada mes, desde enero (o el mes que sigue si ya empezó el año). */
+/** Tercer viernes de cada mes, sin agosto, desde enero (o el mes que sigue si ya empezó el año). */
 export function tentativeFridays(year: number, count: number, today = cancunDate()): string[] {
   const out: string[] = [];
   for (let m = 0; out.length < count; m++) {
+    if (m % 12 === 7) continue;
     const first = new Date(Date.UTC(year, m, 1));
     const d = 1 + ((5 - first.getUTCDay() + 7) % 7) + 14;
     const iso = new Date(Date.UTC(year, m, d)).toISOString().slice(0, 10);

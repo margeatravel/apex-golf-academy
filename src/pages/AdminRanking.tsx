@@ -40,6 +40,24 @@ function parseHcp(v: string): number | null {
   return Number.isFinite(n) && n >= 0 && n <= 54 ? Math.round(n * 10) / 10 : null;
 }
 
+/** Después de agregar, mover o borrar: "Etapa N" sigue el orden de las fechas. */
+async function renumber(seasonId: string): Promise<{ error: any }> {
+  const { data, error } = await db.from('tournament_rounds').select('id, name').eq('season_id', seasonId).order('round_date', { ascending: true });
+  if (error) return { error };
+  for (const [i, r] of (data as { id: string; name: string }[]).entries()) {
+    const name = `Etapa ${i + 1}`;
+    if (!/^Etapa \d+$/.test(r.name) || r.name === name) continue;
+    const { error: e } = await db.from('tournament_rounds').update({ name }).eq('id', r.id);
+    if (e) return { error: e };
+  }
+  if (!data.length) return { error: null };
+  return db.from('tournament_seasons').update({ total_stages: Math.min(24, data.length) }).eq('id', seasonId);
+}
+const thenRenumber = async (q: PromiseLike<{ error: any }>, seasonId: string) => {
+  const { error } = await q;
+  return error ? { error } : renumber(seasonId);
+};
+
 /** Junior Golf League — vista del Coach. */
 export default function AdminRanking() {
   const { user, setPreviewTier } = useAuth();
@@ -52,7 +70,7 @@ export default function AdminRanking() {
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [openId, setOpenId] = useState<string | null | undefined>(undefined);
-  const [seasonForm, setSeasonForm] = useState({ name: 'Margea Junior Golf League', year: String(new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0)), stages: '10' });
+  const [seasonForm, setSeasonForm] = useState({ name: 'Margea Junior Golf League', year: String(new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0)), stages: '11' });
   const [newRound, setNewRound] = useState({ date: '', tee: '3:30 o 4:00 pm', par: '36' });
 
   const season = data?.season ?? null;
@@ -84,15 +102,17 @@ export default function AdminRanking() {
     const create = async () => {
       const { data: s, error } = await db.from('tournament_seasons').insert({ name: seasonForm.name.trim(), year, total_stages: total, course_name: 'Puerto Cancún', status: 'active', created_by: user?.id ?? null }).select('id').single();
       if (error) return { error };
-      return db.from('tournament_rounds').insert(tentativeFridays(year, total).map((d, i) => ({ season_id: s.id, name: `Etapa ${i + 1}`, round_date: d, tee_time: '3:30 o 4:00 pm', par: 36, course_name: 'Puerto Cancún', created_by: user?.id ?? null })));
+      return db.from('tournament_rounds').insert(tentativeFridays(year, total).map((d, i) => ({ season_id: s.id, name: `Etapa ${i + 1}`, round_date: d, tee_time: '3:30 o 4:00 pm', par: 36, date_confirmed: true, course_name: 'Puerto Cancún', created_by: user?.id ?? null })));
     };
     void act(create(), L('Temporada y etapas creadas', 'Season and stages created'));
   };
+  const playedAfter = (date: string) => rounds.some((r) => r.round_date >= date && (stages.get(r.id) ?? []).length > 0);
   const createRound = async () => {
     const par = parseInt(newRound.par, 10);
     if (!season || !newRound.date || !(par >= 27 && par <= 40)) return void toast.error(L('Elige la fecha y revisa el par.', 'Pick the date and check the par.'));
     if (rounds.some((r) => r.round_date === newRound.date)) return void toast.error(L('Ya hay una etapa ese día.', 'There is already a stage that day.'));
-    if (await act(db.from('tournament_rounds').insert({ season_id: season.id, name: `Etapa ${rounds.length + 1}`, round_date: newRound.date, tee_time: newRound.tee.trim() || null, par, date_confirmed: true, course_name: season.course_name, created_by: user?.id ?? null }), L('Etapa publicada', 'Stage published')))
+    if (playedAfter(newRound.date)) return void toast.error(L('Ya hay resultados en una etapa posterior a esa fecha.', 'A later stage already has results.'));
+    if (await act(thenRenumber(db.from('tournament_rounds').insert({ season_id: season.id, name: `Etapa ${rounds.length + 1}`, round_date: newRound.date, tee_time: newRound.tee.trim() || null, par, date_confirmed: true, course_name: season.course_name, created_by: user?.id ?? null }), season.id), L('Etapa agregada', 'Stage added')))
       setNewRound({ ...newRound, date: '' });
   };
 
@@ -111,7 +131,7 @@ export default function AdminRanking() {
           <>
             {season && (
               <section className="grid grid-cols-3 gap-2 text-center">
-                <Stat a={L('Etapas', 'Stages')} b={`${rounds.length} / ${season.total_stages}`} />
+                <Stat a={L('Etapas', 'Stages')} b={String(rounds.length)} />
                 <Stat a={L('Jugadores', 'Players')} b={String(new Set(entries.map((e) => e.student_id)).size)} />
                 <Stat a={L('Fondo anual', 'Annual fund')} b={money(paidTotal * LEAGUE_FEE.fund)} />
               </section>
@@ -135,16 +155,18 @@ export default function AdminRanking() {
               </section>
             )}
 
-            {season && !closed && rounds.length < season.total_stages && (
-              <section className={box}>
-                <h2 className="text-ivory font-semibold">{L('Publicar', 'Publish')} Etapa {rounds.length + 1}</h2>
+            {season && !closed && rounds.length < 24 && (
+              <details className="rounded-lg border border-white/10 bg-white/5 p-4">
+                <summary className="cursor-pointer text-ivory font-semibold">{L('Agregar otra etapa', 'Add another stage')}</summary>
+                <div className="space-y-3 pt-3">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <Field label={L('Fecha', 'Date')}><DateField value={newRound.date} onChange={(e) => setNewRound({ ...newRound, date: e.target.value })} className={`${field} w-full`} /></Field>
                   <Field id="r-tee" label={L('Salidas', 'Tee times')}><Input id="r-tee" className={field} value={newRound.tee} onChange={(e) => setNewRound({ ...newRound, tee: e.target.value })} /></Field>
                   <Field id="r-par" label={L('Par de los 9 hoyos', 'Par for 9 holes')}><Input id="r-par" inputMode="numeric" className={field} value={newRound.par} onChange={(e) => setNewRound({ ...newRound, par: e.target.value })} /></Field>
                 </div>
-                <Button className={`w-full ${gold}`} disabled={busy} onClick={createRound}><Plus className="h-4 w-4" />{L('Publicar etapa', 'Publish stage')}</Button>
-              </section>
+                <Button className={`w-full ${gold}`} disabled={busy} onClick={createRound}><Plus className="h-4 w-4" />{L('Agregar etapa', 'Add stage')}</Button>
+                </div>
+              </details>
             )}
 
             {season && rounds.some((r) => !r.date_confirmed) && (
@@ -155,7 +177,7 @@ export default function AdminRanking() {
               <Stage
                 key={round.id} round={round} stageNo={i + 1} es={es} busy={busy} act={act} setAsk={setAsk}
                 entries={entries.filter((e) => e.round_id === round.id)} all={entries}
-                results={stages.get(round.id) ?? []} siblings={rounds} seasonId={season.id} closed={closed}
+                results={stages.get(round.id) ?? []} siblings={rounds} playedAfter={playedAfter} seasonId={season.id} closed={closed}
                 open={open === round.id} toggle={() => setOpenId(open === round.id ? null : round.id)}
               />
             ))}
@@ -208,9 +230,9 @@ const Field = ({ id, label, children }: { id?: string; label: string; children: 
   <div className="space-y-1.5"><Label htmlFor={id} className="text-ivory/80 text-sm">{label}</Label>{children}</div>
 );
 
-function Stage({ round, stageNo, entries, all, results, siblings, seasonId, closed, es, busy, act, setAsk, open, toggle }: {
+function Stage({ round, stageNo, entries, all, results, siblings, playedAfter, seasonId, closed, es, busy, act, setAsk, open, toggle }: {
   round: LeagueRound; stageNo: number; entries: LeagueEntry[]; all: LeagueEntry[]; results: ReturnType<typeof computeStages> extends Map<string, infer R> ? R : never;
-  siblings: LeagueRound[]; seasonId: string; closed: boolean; es: boolean; busy: boolean;
+  siblings: LeagueRound[]; playedAfter: (date: string) => boolean; seasonId: string; closed: boolean; es: boolean; busy: boolean;
   act: (q: PromiseLike<{ error: any }>, ok: string) => Promise<boolean>; setAsk: (a: Ask) => void; open: boolean; toggle: () => void;
 }) {
   const L = (a: string, b: string) => (es ? a : b);
@@ -250,7 +272,7 @@ function Stage({ round, stageNo, entries, all, results, siblings, seasonId, clos
 
       {open && (
         <div className="border-t border-white/10 p-4 space-y-5">
-          {!closed && results.length === 0 && <StageDate key={round.round_date + round.date_confirmed} round={round} siblings={siblings} es={es} busy={busy} act={act} />}
+          {!closed && results.length === 0 && <StageDate key={round.name + round.round_date + round.date_confirmed} round={round} siblings={siblings} playedAfter={playedAfter} es={es} busy={busy} act={act} />}
           {review.map((e) => (
             <CardReview key={e.id} entry={e} es={es} busy={busy} act={act} />
           ))}
@@ -341,7 +363,7 @@ function Stage({ round, stageNo, entries, all, results, siblings, seasonId, clos
               title: `${L('¿Borrar', 'Delete')} ${round.name}?`,
               body: L('Se borran sus inscripciones, cuotas y scores. No se puede deshacer.', 'Its sign-ups, fees and scores are deleted. This cannot be undone.'),
               action: L('Borrar etapa', 'Delete stage'), ok: L('Etapa borrada', 'Stage deleted'),
-              run: () => db.from('tournament_rounds').delete().eq('id', round.id),
+              run: () => thenRenumber(db.from('tournament_rounds').delete().eq('id', round.id), seasonId),
             })}>{L('Borrar etapa', 'Delete stage')}</button>
           )}
         </div>
@@ -351,23 +373,21 @@ function Stage({ round, stageNo, entries, all, results, siblings, seasonId, clos
 }
 
 /** Fecha, salidas y par. Guardar confirma la fecha y abre la inscripción. */
-function StageDate({ round, siblings, es, busy, act }: { round: LeagueRound; siblings: LeagueRound[]; es: boolean; busy: boolean; act: (q: PromiseLike<{ error: any }>, ok: string) => Promise<boolean> }) {
+function StageDate({ round, siblings, playedAfter, es, busy, act }: { round: LeagueRound; siblings: LeagueRound[]; playedAfter: (date: string) => boolean; es: boolean; busy: boolean; act: (q: PromiseLike<{ error: any }>, ok: string) => Promise<boolean> }) {
   const L = (a: string, b: string) => (es ? a : b);
-  const [f, setF] = useState({ date: round.round_date, tee: round.tee_time ?? '', par: String(round.par) });
-  const i = siblings.findIndex((r) => r.id === round.id);
+  const [f, setF] = useState({ name: round.name, date: round.round_date, tee: round.tee_time ?? '', par: String(round.par) });
   const save = () => {
     const par = parseInt(f.par, 10);
-    if (!f.date || !(par >= 27 && par <= 40)) return void toast.error(L('Revisa la fecha y el par.', 'Check the date and par.'));
-    const prev = siblings[i - 1];
-    const next = siblings[i + 1];
-    if ((prev && f.date <= prev.round_date) || (next && f.date >= next.round_date))
-      return void toast.error(L('La fecha tiene que quedar entre la etapa anterior y la siguiente. Cambia primero la otra.', 'The date must fall between the previous and next stages. Change the other one first.'));
-    void act(db.from('tournament_rounds').update({ round_date: f.date, tee_time: f.tee.trim() || null, par, date_confirmed: true }).eq('id', round.id),
+    if (!f.name.trim() || !f.date || !(par >= 27 && par <= 40)) return void toast.error(L('Revisa el nombre, la fecha y el par.', 'Check the name, date and par.'));
+    if (siblings.some((r) => r.id !== round.id && r.round_date === f.date)) return void toast.error(L('Ya hay una etapa ese día.', 'There is already a stage that day.'));
+    if (playedAfter(f.date)) return void toast.error(L('Ya hay resultados en una etapa posterior a esa fecha.', 'A later stage already has results.'));
+    void act(thenRenumber(db.from('tournament_rounds').update({ name: f.name.trim(), round_date: f.date, tee_time: f.tee.trim() || null, par, date_confirmed: true }).eq('id', round.id), round.season_id),
       round.date_confirmed ? L('Cambios guardados', 'Changes saved') : L('Fecha confirmada. Ya se pueden inscribir.', 'Date confirmed. Sign-up is open.'));
   };
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field id={`n-${round.id}`} label={L('Nombre', 'Name')}><Input id={`n-${round.id}`} className={field} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field label={L('Fecha', 'Date')}><DateField value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} className={`${field} w-full`} /></Field>
         <Field id={`t-${round.id}`} label={L('Salidas', 'Tee times')}><Input id={`t-${round.id}`} className={field} value={f.tee} onChange={(e) => setF({ ...f, tee: e.target.value })} /></Field>
         <Field id={`p-${round.id}`} label={L('Par de los 9 hoyos', 'Par for 9 holes')}><Input id={`p-${round.id}`} inputMode="numeric" className={field} value={f.par} onChange={(e) => setF({ ...f, par: e.target.value })} /></Field>
