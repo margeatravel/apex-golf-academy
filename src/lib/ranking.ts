@@ -1,207 +1,179 @@
 /**
- * Junior Golf Series · Ranking (5 dic 2026).
+ * Margea Junior Golf League — reglas de la presentación para padres
+ * (28 dic 2026). Un solo ranking anual; etapas de 9 hoyos.
  *
- * Reglas aprobadas por Santiago en el mock:
- * - Una jugada mensual en Puerto Cancún, categorías por edad 8-10, 11-13, 14-17.
- * - Cada jugador tiene un handicap ASIGNADO al inicio de la gira, fijo toda
- *   la temporada. Neto = gross - handicap asignado. Es independiente del
- *   handicap WHS en vivo: este módulo no toca el cálculo WHS.
- * - Puntos por jugada y por categoría: 1º 50, 2º 40, 3º 30, 4º 20, 5º 10.
- * - Ranking general = suma de puntos de la temporada.
- * - La serie está incluida en los planes Familiar y Pro (Apex la incluye
- *   por ser superior a Pro). En v1 nada se bloquea ni se cobra: a los demás
- *   planes solo se les muestra la invitación.
+ * - Handicap de liga: baja 2% del inicial por etapa. En 9 hoyos se usa la
+ *   mitad, redondeada a golpes enteros. Neto = score - ese número.
+ * - Empates: mismo lugar y mismos puntos; el siguiente lugar se salta.
+ * - Es independiente del handicap WHS: este módulo no lo toca.
  */
+export const LEAGUE_FEE = { total: 500, prizes: 300, fund: 100, coach: 100 } as const;
+/** Premios por jugador pagado: 1º 150, 2º 100, 3º 50 (= 300). */
+export const STAGE_PRIZE_PER_PLAYER = [150, 100, 50] as const;
 
-export type RankingCategory = '8-10' | '11-13' | '14-17';
-
-export const RANKING_CATEGORIES: { id: RankingCategory; label: string }[] = [
-  { id: '8-10', label: '8–10 años' },
-  { id: '11-13', label: '11–13 años' },
-  { id: '14-17', label: '14–17 años' },
-];
-
-export function isRankingCategory(v: string | null | undefined): v is RankingCategory {
-  return v === '8-10' || v === '11-13' || v === '14-17';
-}
-
-/** Puntos por posición en una jugada (por categoría). */
-export const RANKING_POINTS_BY_POSITION = [50, 40, 30, 20, 10] as const;
-
-export function pointsForPosition(position: number): number {
-  return RANKING_POINTS_BY_POSITION[position - 1] ?? 0;
-}
-
-export type PlanTier = 'free' | 'member' | 'scratch' | 'pro' | 'apex' | 'family' | null;
-
-/** La serie está incluida en Familiar y Pro (Apex incluye todo lo de Pro). */
-export function hasRankingAccess(effectivePlan: PlanTier): boolean {
-  return effectivePlan === 'family' || effectivePlan === 'pro' || effectivePlan === 'apex';
-}
-
-export interface RankingSeason {
+export interface LeagueSeason {
   id: string;
   name: string;
   year: number;
   course_name: string;
   status: string;
+  total_stages: number;
 }
-
-export interface RankingRound {
+export interface LeagueRound {
   id: string;
   season_id: string;
   name: string;
   round_date: string;
   course_name: string;
+  par: number;
+  tee_time: string | null;
 }
-
-export interface RankingEntry {
-  id: string;
+/** Lo que ve cualquiera en la liga (rpc league_board). */
+export interface BoardRow {
   round_id: string;
   student_id: string;
   player_name: string;
-  category: RankingCategory | null;
   assigned_handicap: number | null;
-  status: 'pending' | 'confirmed';
+  pair_no: number | null;
+  /** Solo si el Coach ya aprobó la tarjeta. */
+  gross: number | null;
+  fee_paid_count: number;
 }
-
-export interface RankingScore {
-  id: string;
-  student_id: string;
-  tournament_round_id: string | null;
-  total_score: number;
-  played_on: string;
-  tees: string | null;
-}
-
-/** Un jugador en la tabla de una jugada. */
-export interface RoundStandingRow {
+export interface StageRow {
   student_id: string;
   player_name: string;
-  category: RankingCategory;
-  assigned_handicap: number;
+  pair_no: number | null;
   gross: number;
   net: number;
-  position: number;
-  points: number;
+  place: number;
+  placePoints: number;
+  pairPlace: number | null;
+  pairPoints: number;
+  improvePoints: number;
+  hcpPoints: number;
+  total: number;
 }
-
-/**
- * Tabla de una jugada (una categoría): ordena por neto (gross - handicap
- * asignado), desempata por gross. Solo cuentan inscripciones confirmadas
- * con score subido. Sin empates compartidos en v1: la posición es el orden.
- */
-export function computeRoundStandings(
-  roundId: string,
-  entries: RankingEntry[],
-  scores: RankingScore[],
-): RoundStandingRow[] {
-  const confirmed = entries.filter(
-    (e) =>
-      e.round_id === roundId &&
-      e.status === 'confirmed' &&
-      isRankingCategory(e.category) &&
-      e.assigned_handicap != null,
-  );
-  const byStudent = new Map<string, RankingScore>();
-  for (const s of scores) {
-    if (s.tournament_round_id !== roundId) continue;
-    // Si hubiera dos rondas ligadas a la misma jugada, queda la más reciente.
-    const prev = byStudent.get(s.student_id);
-    if (!prev || s.played_on >= prev.played_on) byStudent.set(s.student_id, s);
-  }
-  const rows: RoundStandingRow[] = [];
-  for (const e of confirmed) {
-    const score = byStudent.get(e.student_id);
-    if (!score) continue;
-    const gross = score.total_score;
-    const net = gross - (e.assigned_handicap as number);
-    rows.push({
-      student_id: e.student_id,
-      player_name: e.player_name,
-      category: e.category as RankingCategory,
-      assigned_handicap: e.assigned_handicap as number,
-      gross,
-      net,
-      position: 0,
-      points: 0,
-    });
-  }
-  rows.sort((a, b) => a.net - b.net || a.gross - b.gross || a.player_name.localeCompare(b.player_name));
-  // El lugar (y sus puntos) es dentro de la categoría, no entre todas.
-  const placed = new Map<RankingCategory, number>();
-  rows.forEach((r) => {
-    r.position = (placed.get(r.category) ?? 0) + 1;
-    placed.set(r.category, r.position);
-    r.points = pointsForPosition(r.position);
-  });
-  return rows;
-}
-
-/** Un jugador en el ranking general de la temporada (una categoría). */
-export interface SeasonStandingRow {
+export interface SeasonRow {
   student_id: string;
   player_name: string;
-  category: RankingCategory;
-  assigned_handicap: number;
-  rounds_played: number;
-  points: number;
+  stages: number;
+  placePoints: number;
+  pairPoints: number;
+  improvePoints: number;
+  hcpPoints: number;
+  bonus: number;
+  total: number;
   position: number;
 }
 
-/** Suma los puntos de todas las jugadas de la temporada, por categoría. */
-export function computeSeasonStandings(
-  rounds: RankingRound[],
-  entries: RankingEntry[],
-  scores: RankingScore[],
-): SeasonStandingRow[] {
-  const totals = new Map<string, SeasonStandingRow>();
-  for (const round of rounds) {
-    for (const row of computeRoundStandings(round.id, entries, scores)) {
-      const key = `${row.category}:${row.student_id}`;
-      const cur = totals.get(key) ?? {
-        student_id: row.student_id,
-        player_name: row.player_name,
-        category: row.category,
-        assigned_handicap: row.assigned_handicap,
-        rounds_played: 0,
-        points: 0,
-        position: 0,
+const clean = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/** Handicap de liga en la etapa n (1 = la primera). */
+export function leagueHandicap(initial: number, stageNo: number): number {
+  return clean(initial * (1 - 0.02 * (stageNo - 1)));
+}
+/** Golpes que recibe en 9 hoyos. */
+export function nineHoleStrokes(initial: number, stageNo: number): number {
+  return Math.round(clean(leagueHandicap(initial, stageNo) / 2));
+}
+export function placePoints(place: number): number {
+  return [100, 80, 65, 55, 45, 40][place - 1] ?? Math.max(0, 40 - 5 * (place - 6));
+}
+export function pairPlacePoints(place: number): number {
+  return [60, 45, 35, 25, 15][place - 1] ?? 10;
+}
+export function improvementPoints(prevNet: number | null | undefined, net: number): number {
+  if (!prevNet || net >= prevNet) return 0;
+  return Math.round(clean(((prevNet - net) / prevNet) * 200));
+}
+export function handicapPoints(net: number, par: number): number {
+  return net > par ? 0 : 10 + 5 * (par - net);
+}
+const placeOf = (value: number, all: number[]) => 1 + all.filter((v) => v < value).length;
+
+export function sortRounds(rounds: LeagueRound[]): LeagueRound[] {
+  return [...rounds].sort((a, b) => a.round_date.localeCompare(b.round_date));
+}
+
+/** Resultados de cada etapa, en orden. Solo cuentan tarjetas aprobadas. */
+export function computeStages(rounds: LeagueRound[], board: BoardRow[]): Map<string, StageRow[]> {
+  const out = new Map<string, StageRow[]>();
+  const lastNet = new Map<string, number>();
+  sortRounds(rounds).forEach((round, i) => {
+    const played = board
+      .filter((b) => b.round_id === round.id && b.gross != null && b.assigned_handicap != null)
+      .map((b) => ({ ...b, net: (b.gross as number) - nineHoleStrokes(Number(b.assigned_handicap), i + 1) }));
+    const nets = played.map((p) => p.net);
+
+    // Pareja: suma de netos; en un grupo de 3 cuentan los 2 mejores.
+    const pairs = new Map<number, number>();
+    for (const no of new Set(played.map((p) => p.pair_no))) {
+      if (no == null) continue;
+      const two = played.filter((p) => p.pair_no === no).map((p) => p.net).sort((a, b) => a - b).slice(0, 2);
+      if (two.length === 2) pairs.set(no, two[0] + two[1]);
+    }
+    const pairNets = [...pairs.values()];
+
+    const rows = played.map((p): StageRow => {
+      const place = placeOf(p.net, nets);
+      const pairNet = p.pair_no != null ? pairs.get(p.pair_no) : undefined;
+      const pairPlace = pairNet == null ? null : placeOf(pairNet, pairNets);
+      const row = {
+        student_id: p.student_id,
+        player_name: p.player_name,
+        pair_no: p.pair_no,
+        gross: p.gross as number,
+        net: p.net,
+        place,
+        placePoints: placePoints(place),
+        pairPlace,
+        pairPoints: pairPlace == null ? 0 : pairPlacePoints(pairPlace),
+        improvePoints: improvementPoints(lastNet.get(p.student_id), p.net),
+        hcpPoints: handicapPoints(p.net, round.par),
+        total: 0,
       };
-      cur.rounds_played += 1;
-      cur.points += row.points;
-      totals.set(key, cur);
+      row.total = row.placePoints + row.pairPoints + row.improvePoints + row.hcpPoints;
+      return row;
+    });
+    rows.sort((a, b) => a.place - b.place || a.gross - b.gross || a.player_name.localeCompare(b.player_name));
+    rows.forEach((r) => lastNet.set(r.student_id, r.net));
+    out.set(round.id, rows);
+  });
+  return out;
+}
+
+/** Ranking anual. El bono de asistencia entra al cerrar la temporada. */
+export function computeSeason(stages: Map<string, StageRow[]>, closed: boolean): SeasonRow[] {
+  const totals = new Map<string, SeasonRow>();
+  for (const rows of stages.values()) {
+    for (const r of rows) {
+      const cur = totals.get(r.student_id) ?? {
+        student_id: r.student_id, player_name: r.player_name, stages: 0, placePoints: 0,
+        pairPoints: 0, improvePoints: 0, hcpPoints: 0, bonus: 0, total: 0, position: 0,
+      };
+      cur.stages += 1;
+      cur.placePoints += r.placePoints;
+      cur.pairPoints += r.pairPoints;
+      cur.improvePoints += r.improvePoints;
+      cur.hcpPoints += r.hcpPoints;
+      cur.total += r.total;
+      totals.set(r.student_id, cur);
     }
   }
   const out = [...totals.values()];
-  out.sort((a, b) => b.points - a.points || b.rounds_played - a.rounds_played || a.player_name.localeCompare(b.player_name));
-  const placed = new Map<RankingCategory, number>();
-  out.forEach((r) => {
-    r.position = (placed.get(r.category) ?? 0) + 1;
-    placed.set(r.category, r.position);
-  });
-  return out;
+  if (closed) {
+    const most = Math.max(0, ...out.map((r) => r.stages));
+    out.forEach((r) => { if (r.stages === most) { r.bonus = 100; r.total += 100; } });
+  }
+  const all = out.map((r) => -r.total);
+  out.forEach((r) => { r.position = placeOf(-r.total, all); });
+  return out.sort((a, b) => a.position - b.position || a.player_name.localeCompare(b.player_name));
 }
 
 /** Fecha de hoy (YYYY-MM-DD) en Cancún, no en UTC. */
 export function cancunDate(d = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Cancun' }).format(d);
 }
-
-/** La próxima jugada: la más cercana con fecha de hoy en adelante. */
-export function nextRound(rounds: RankingRound[], today = new Date()): RankingRound | null {
-  const todayStr = cancunDate(today);
-  const upcoming = rounds
-    .filter((r) => r.round_date >= todayStr)
-    .sort((a, b) => a.round_date.localeCompare(b.round_date));
-  return upcoming[0] ?? null;
-}
-
-/** La última jugada con scores subidos (para "resultados de la última"). */
-export function lastPlayedRound(rounds: RankingRound[], scores: RankingScore[]): RankingRound | null {
-  const playedIds = new Set(scores.map((s) => s.tournament_round_id));
-  const played = rounds
-    .filter((r) => playedIds.has(r.id))
-    .sort((a, b) => b.round_date.localeCompare(a.round_date));
-  return played[0] ?? null;
+export function nextRound(rounds: LeagueRound[], today = cancunDate()): LeagueRound | null {
+  return sortRounds(rounds).find((r) => r.round_date >= today) ?? null;
 }

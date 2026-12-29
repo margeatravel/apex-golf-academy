@@ -1,84 +1,67 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import type {
-  RankingSeason,
-  RankingRound,
-  RankingEntry,
-  RankingScore,
-} from '@/lib/ranking';
+import { useAuth } from '@/contexts/AuthContext';
+import type { BoardRow, LeagueRound, LeagueSeason } from '@/lib/ranking';
 
 export const RANKING_QUERY_KEY = ['ranking'];
+const db = supabase as any;
 
-/**
- * Junior Golf Series · Ranking — lectura compartida (página del alumno,
- * tarjeta de Home y página del coach).
- *
- * Tolerante a errores: si las tablas aún no existen (migración sin aplicar)
- * o estamos en modo demo, devuelve estado vacío en vez de romper la UI.
- * Por eso la página muestra "Aún no hay jugadas" hasta que el coach cree
- * la primera temporada.
- */
+/** Inscripción completa: el alumno ve la suya (y la de sus hijos); el Coach, todas. */
+export interface LeagueEntry {
+  id: string;
+  round_id: string;
+  student_id: string;
+  player_name: string;
+  assigned_handicap: number | null;
+  pair_no: number | null;
+  holes: number[] | null;
+  gross: number | null;
+  card_path: string | null;
+  card_status: 'none' | 'submitted' | 'approved' | 'returned';
+  fee_paid: boolean;
+}
+export interface LeaguePlayer {
+  student_id: string;
+  full_name: string | null;
+  is_self: boolean;
+  can_join: boolean;
+}
 export interface RankingData {
-  season: RankingSeason | null;
-  rounds: RankingRound[];
-  entries: RankingEntry[];
-  scores: RankingScore[];
+  season: LeagueSeason | null;
+  rounds: LeagueRound[];
+  board: BoardRow[];
+  entries: LeagueEntry[];
+  players: LeaguePlayer[];
 }
 
-async function safe<T>(
-  fn: () => PromiseLike<{ data: T | null; error: unknown }>,
-): Promise<T | null> {
-  try {
-    const { data, error } = await fn();
-    if (error) return null;
-    return data;
-  } catch {
-    return null;
-  }
+async function rows<T>(q: PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
+  const { data, error } = await q;
+  if (error) throw error;
+  return Array.isArray(data) ? (data as T[]) : [];
 }
 
 export function useRankingData() {
+  const { user } = useAuth();
   return useQuery<RankingData>({
-    queryKey: RANKING_QUERY_KEY,
+    queryKey: [...RANKING_QUERY_KEY, user?.id],
+    enabled: !!user,
     staleTime: 30_000,
     queryFn: async () => {
-      const season = await safe<RankingSeason>(() =>
-        supabase
-          .from('tournament_seasons')
-          .select('id, name, year, course_name, status')
-          .eq('status', 'active')
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+      const [season] = await rows<LeagueSeason>(
+        db.from('tournament_seasons').select('*').order('created_at', { ascending: false }).limit(1),
       );
-      if (!season) return { season: null, rounds: [], entries: [], scores: [] };
-
-      const rounds =
-        (await safe<RankingRound[]>(() =>
-          supabase
-            .from('tournament_rounds')
-            .select('id, season_id, name, round_date, course_name')
-            .eq('season_id', season.id)
-            .order('round_date', { ascending: true }),
-        )) ?? [];
-      const roundIds = rounds.map((r) => r.id);
-      if (roundIds.length === 0) return { season, rounds, entries: [], scores: [] };
-
-      const entries =
-        (await safe<RankingEntry[]>(() =>
-          supabase
-            .from('tournament_entries')
-            .select(
-              'id, round_id, student_id, player_name, category, assigned_handicap, status',
-            )
-            .in('round_id', roundIds),
-        )) ?? [];
-      const scores =
-        (await safe<RankingScore[]>(() =>
-          (supabase as any).rpc('get_ranking_scores', { p_season_id: season.id }),
-        )) ?? [];
-
-      return { season, rounds, entries, scores: Array.isArray(scores) ? scores : [] };
+      if (!season) return { season: null, rounds: [], board: [], entries: [], players: [] };
+      const [rounds, board, players] = await Promise.all([
+        rows<LeagueRound>(db.from('tournament_rounds').select('*').eq('season_id', season.id).order('round_date', { ascending: true })),
+        rows<BoardRow>(db.rpc('league_board', { p_season_id: season.id })),
+        rows<LeaguePlayer>(db.rpc('league_my_players')),
+      ]);
+      const entries = rounds.length
+        ? await rows<LeagueEntry>(
+            db.from('tournament_entries').select('*').in('round_id', rounds.map((r) => r.id)).order('player_name'),
+          )
+        : [];
+      return { season, rounds, board, entries, players };
     },
   });
 }
