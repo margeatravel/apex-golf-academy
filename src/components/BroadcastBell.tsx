@@ -77,7 +77,7 @@ export function BroadcastBell() {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-ivory">Activa las notificaciones</p>
                 <p className="text-xs text-ivory/70 mt-1">
-                  Entérate cuando subamos nuevos tips a Pro Zone y mantente al día con tu juego.
+                  Te avisamos en tu teléfono de tus videos, clases y paquetes.
                 </p>
               </div>
               {!isIOSNotStandalone && (

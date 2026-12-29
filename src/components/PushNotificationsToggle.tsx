@@ -4,7 +4,7 @@ import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useLanguage } from '@/contexts/LanguageContext';
 
 /**
- * Student settings: Web Push (PWA) opt-in for new Pro Zone videos.
+ * Student settings: Web Push (PWA) opt-in for videos, lessons and packages.
  * Additive — independent from the email notification preference.
  */
 export function PushNotificationsToggle() {

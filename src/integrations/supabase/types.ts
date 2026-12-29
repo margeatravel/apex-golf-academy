@@ -2190,6 +2190,7 @@ export type Database = {
           plan_tier: string | null
           pro_zone_tour_completed_at: string | null
           push_onboarding_seen_at: string | null
+          push_prompt_seen_at: string | null
           referred_by: string | null
           stripe_customer_id: string | null
           stripe_subscription_id: string | null
@@ -2242,6 +2243,7 @@ export type Database = {
           plan_tier?: string | null
           pro_zone_tour_completed_at?: string | null
           push_onboarding_seen_at?: string | null
+          push_prompt_seen_at?: string | null
           referred_by?: string | null
           stripe_customer_id?: string | null
           stripe_subscription_id?: string | null
@@ -2294,6 +2296,7 @@ export type Database = {
           plan_tier?: string | null
           pro_zone_tour_completed_at?: string | null
           push_onboarding_seen_at?: string | null
+          push_prompt_seen_at?: string | null
           referred_by?: string | null
           stripe_customer_id?: string | null
           stripe_subscription_id?: string | null

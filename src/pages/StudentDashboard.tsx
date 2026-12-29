@@ -31,7 +31,7 @@ import { GlobalSearch } from '@/components/GlobalSearch';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { BroadcastBell } from '@/components/BroadcastBell';
 import { ViewModeSwitch } from '@/components/ViewModeSwitch';
-import { PushOnboardingOverlay } from '@/components/PushOnboardingOverlay';
+import { PushActivationPopup } from '@/components/PushActivationPopup';
 import { replayTour } from '@/components/GuidedTour';
 import { PlanTierBadge } from '@/components/PlanTierBadge';
 import { PackageSelectionModal } from '@/components/PackageSelectionModal';
@@ -834,7 +834,7 @@ export default function StudentDashboard() {
         </div>
       </header>
 
-      <PushOnboardingOverlay />
+      {!isPreview && <PushActivationPopup />}
 
 
 

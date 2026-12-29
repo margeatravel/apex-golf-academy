@@ -2,10 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
-/** Public VAPID key (safe to expose). Env override wins when provided. */
+/** Public half of the key pair in push_vapid_keys (safe to expose). */
 const VAPID_PUBLIC_KEY =
-  (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined) ||
-  'BGHzKJuw4vvekjkdEYxErpMNhQa7eP4qyThK7c2PpDuExKwHjUlA_RYJvOlA4AhKvkBVb2lI8V4Ia03qVVOd6XQ';
+  'BOhp7WRVweCvDypxa8QLT5bILoLzhobao3t6dMDU6HY5oxBmP4pGb67gqw2vrjknG6BLrP7rWeFHIx1OIPupHWA';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -24,6 +23,11 @@ function arrayBufferToBase64Url(buffer: ArrayBuffer | null): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+function usesCurrentKey(sub: PushSubscription): boolean {
+  const key = sub.options?.applicationServerKey ?? null;
+  return !key || arrayBufferToBase64Url(key) === VAPID_PUBLIC_KEY;
+}
+
 /**
  * Web Push (PWA) subscription management for the student portal.
  * Additive: does not touch in-app broadcast notifications.
@@ -40,12 +44,13 @@ export function usePushNotifications() {
     isSupported ? Notification.permission : 'default',
   );
   const [isSubscribed, setIsSubscribed] = useState(false);
+  const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Reflect current browser subscription state on mount.
   useEffect(() => {
-    if (!isSupported) return;
+    if (!isSupported || !user?.id) return;
     let cancelled = false;
     (async () => {
       try {
@@ -54,24 +59,36 @@ export function usePushNotifications() {
           (await navigator.serviceWorker.getRegistration('/sw.js')) ||
           (await navigator.serviceWorker.register('/sw.js'));
         const sub = reg ? await reg.pushManager.getSubscription() : null;
-        if (!cancelled) setIsSubscribed(!!sub);
+        // Counts only if it uses the current key and belongs to this account
+        // (phones can be shared by family members).
+        let active = false;
+        if (sub && usesCurrentKey(sub)) {
+          const { data } = await supabase
+            .from('push_subscriptions')
+            .select('id')
+            .eq('endpoint', sub.endpoint)
+            .eq('user_id', user.id)
+            .maybeSingle();
+          active = !!data;
+        }
+        if (!cancelled) setIsSubscribed(active);
       } catch {
         if (!cancelled) setIsSubscribed(false);
+      } finally {
+        if (!cancelled) setReady(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [isSupported]);
+  }, [isSupported, user?.id]);
 
   const subscribe = useCallback(async (): Promise<boolean> => {
     if (!isSupported || !user?.id) return false;
     setLoading(true);
     setError(null);
     try {
-      const reg = await navigator.serviceWorker.register('/sw.js');
-      await navigator.serviceWorker.ready;
-
+      // Ask first: iPhone only allows this directly after the tap.
       const perm = await Notification.requestPermission();
       setPermission(perm);
       if (perm !== 'granted') {
@@ -83,22 +100,25 @@ export function usePushNotifications() {
         return false; // denied/dismissed: no throw
       }
 
+      await navigator.serviceWorker.register('/sw.js');
+      const reg = await navigator.serviceWorker.ready;
+
+      // Always start clean: an old one may use a retired key or belong to
+      // another account that used this phone.
       const existing = await reg.pushManager.getSubscription();
-      const sub =
-        existing ||
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-        }));
+      if (existing) {
+        await supabase.from('push_subscriptions').delete().eq('endpoint', existing.endpoint);
+        await existing.unsubscribe();
+      }
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+      });
 
       const json = sub.toJSON() as { keys?: { p256dh?: string; auth?: string } };
       const p256dh = json.keys?.p256dh || arrayBufferToBase64Url(sub.getKey('p256dh'));
       const auth = json.keys?.auth || arrayBufferToBase64Url(sub.getKey('auth'));
 
-      // Insert-only path: the table intentionally exposes no UPDATE policy, so
-      // an upsert (INSERT ... ON CONFLICT DO UPDATE) is rejected by RLS.
-      // Clear any prior row for this endpoint, then insert a fresh one.
-      await supabase.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
       const { error } = await supabase.from('push_subscriptions').insert({
         user_id: user.id,
         endpoint: sub.endpoint,
@@ -140,5 +160,5 @@ export function usePushNotifications() {
     }
   }, [isSupported]);
 
-  return { permission, isSubscribed, isSupported, loading, error, subscribe, unsubscribe };
+  return { ready, permission, isSubscribed, isSupported, loading, error, subscribe, unsubscribe };
 }
