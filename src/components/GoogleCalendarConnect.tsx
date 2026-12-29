@@ -4,7 +4,9 @@ import { CalendarCheck, CalendarPlus, Loader2, RefreshCw, Unlink } from 'lucide-
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useStudentPreview } from '@/contexts/StudentPreviewContext';
 
 const CONNECTOR_ID = 'google_calendar';
 
@@ -46,9 +48,16 @@ export function GoogleCalendarConnect() {
   const es = language === 'es';
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const { user, previewTier } = useAuth();
+  const { isStudentPreview } = useStudentPreview();
+  // En vista previa la sesión sigue siendo la del Coach: consultar, conectar o
+  // desconectar tocaría SU calendario, no el del alumno.
+  const preview = isStudentPreview || !!previewTier;
 
   const { data, isLoading } = useQuery({
-    queryKey: ['google-calendar-status'],
+    // Por usuario: en un dispositivo compartido no debe verse el de otra cuenta.
+    queryKey: ['google-calendar-status', user?.id],
+    enabled: !!user && !preview,
     queryFn: async () => {
       const { data, error } = await supabase.functions.invoke('google-calendar-status');
       if (error) throw error;
@@ -57,6 +66,13 @@ export function GoogleCalendarConnect() {
   });
 
   const handleConnect = async () => {
+    if (preview) {
+      toast({
+        title: es ? 'Vista previa' : 'Preview',
+        description: es ? 'Desde su cuenta, aquí el alumno elige y conecta su propio Google Calendar.' : 'From their account, the student picks and connects their own Google Calendar here.',
+      });
+      return;
+    }
     setBusy(true);
     const popup = window.open('', 'lovable-oauth', 'width=600,height=720');
     if (!popup) {
@@ -75,7 +91,10 @@ export function GoogleCalendarConnect() {
       if (error) throw error;
       const completion = waitForOAuthCompletion(popup);
       if (data.state) sessionStorage.setItem('gcal_oauth_state', data.state);
-      popup.location.href = data.authorizationUrl;
+      // Que Google siempre pregunte qué cuenta usar.
+      const authUrl = new URL(data.authorizationUrl);
+      authUrl.searchParams.set('prompt', 'select_account consent');
+      popup.location.href = authUrl.toString();
       await completion;
       await queryClient.invalidateQueries({ queryKey: ['google-calendar-status'] });
       toast({
@@ -138,8 +157,8 @@ export function GoogleCalendarConnect() {
     }
   };
 
-  const connected = !!data?.connected;
-  const reconnectRequired = !!data?.reconnectRequired;
+  const connected = !preview && !!data?.connected;
+  const reconnectRequired = !preview && !!data?.reconnectRequired;
 
   return (
     <div className="pro-zone-tile p-4 flex items-center justify-between gap-3">
@@ -149,14 +168,16 @@ export function GoogleCalendarConnect() {
         </div>
         <div className="min-w-0">
           <p className="text-sm font-medium text-ivory">Google Calendar</p>
-          <p className="text-xs text-ivory/60 truncate">
-            {isLoading
+          <p className={`text-xs text-ivory/60 ${connected ? 'truncate' : ''}`}>
+            {preview
+              ? (es ? 'Aquí el alumno conecta su propio calendario' : 'The student connects their own calendar here')
+              : isLoading
               ? (es ? 'Comprobando…' : 'Checking…')
               : connected
                 ? (data?.calendarName ?? (es ? 'Conectado' : 'Connected'))
                 : reconnectRequired
                   ? (es ? 'Necesita reconectarse' : 'Needs to be renewed')
-                  : (es ? 'No conectado' : 'Not connected')}
+                  : (es ? 'Conecta tu propio Google Calendar' : 'Connect your own Google Calendar')}
           </p>
         </div>
       </div>

@@ -2103,7 +2103,7 @@ export default function AdminStudentDetail() {
   };
 
   return (
-    <div className="app-bg min-h-screen">
+    <div className="app-bg min-h-screen student-file">
       {/* Header */}
       <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10">
         <div className="container mx-auto px-3 md:px-4 py-3 md:py-4 flex items-center justify-between gap-2">
@@ -2129,7 +2129,7 @@ export default function AdminStudentDetail() {
 
       <main className="container mx-auto px-3 md:px-4 py-4 md:py-8 space-y-6 md:space-y-8">
         {/* Student Header */}
-        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+        <div className="rounded-lg border bg-card p-4 flex flex-col md:flex-row md:items-start md:justify-between gap-3">
           <div className="flex items-center gap-3 md:gap-6 min-w-0">
             <div className="h-14 w-14 md:h-20 md:w-20 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-2xl md:text-3xl font-heading font-bold text-primary-foreground shadow-glow shrink-0">
               {student?.full_name?.charAt(0) || student?.email.charAt(0).toUpperCase()}
@@ -2507,7 +2507,7 @@ export default function AdminStudentDetail() {
 
         {/* Tabs for Lessons, Videos, and Profile */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="flex w-full flex-wrap justify-start gap-1 h-auto bg-transparent p-0">
+          <TabsList className="flex w-full flex-wrap justify-start gap-1 h-auto bg-transparent p-0 student-tabs">
             <TabsTrigger value="lessons" className="whitespace-nowrap px-3 text-xs md:text-sm">Lessons</TabsTrigger>
             <TabsTrigger value="packages" className="whitespace-nowrap px-3 text-xs md:text-sm">Packages</TabsTrigger>
             <TabsTrigger value="videos" className="whitespace-nowrap px-3 text-xs md:text-sm">Videos</TabsTrigger>
