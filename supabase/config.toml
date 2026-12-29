@@ -60,3 +60,7 @@ project_id = "qitqwtuqcgyedgqcyojq"
 
 [functions.update-managed-family-member]
   verify_jwt = true
+
+# La base llama con su clave interna (no es un JWT); la funcion valida esa clave o la sesion.
+[functions.sync-my-google-calendar]
+    verify_jwt = false
