@@ -3649,6 +3649,8 @@ export type Database = {
         Args: { p_lesson_id: string }
         Returns: undefined
       }
+      push_admin_status: { Args: never; Returns: Json }
+      push_test_to_me: { Args: never; Returns: boolean }
       redeem_reward: {
         Args: { p_reward_key: string; p_user_id: string }
         Returns: Json

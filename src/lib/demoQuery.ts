@@ -470,6 +470,8 @@ export function demoRpc(name: string, params?: any): any {
         .filter((p) => p.id !== DEMO_COACH_ID && (`${p.full_name ?? ''} ${p.email ?? ''}`.toLowerCase().includes(q)))
         .map((p) => ({ id: p.id, full_name: p.full_name, email: p.email, photo_url: p.photo_url ?? null }));
     },
+    push_admin_status: () => ({ total: demoGetAll('profiles').filter((p) => p.id !== DEMO_COACH_ID).length, active: [] }),
+    push_test_to_me: () => false,
     family_request_people: () => [],
     family_access_status: () => [{ linked_count: demoGetAll('family_links').length, has_paid_relative: true }],
     process_lesson_completion: () => ({ success: true }),

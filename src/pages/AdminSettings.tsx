@@ -25,6 +25,7 @@ import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { AcademyKnowledgeBaseSection } from '@/components/admin/AcademyKnowledgeBaseSection';
 import { FreeTrialSettingsSection } from '@/components/admin/FreeTrialSettingsSection';
 import { CoachSettingsSection } from '@/components/admin/CoachSettingsSection';
+import { PushSettingsPanel } from '@/components/admin/PushSettingsPanel';
 import { GoogleCalendarConnect } from '@/components/GoogleCalendarConnect';
 import { isDemoModeActive } from '@/contexts/DemoModeContext';
 import { demoLessonPricing } from '@/data/demoData';
@@ -1982,6 +1983,20 @@ function StudentEmailsSection({ data, userId }: { data: StudentEmailsData; userI
   );
 }
 
+function PushNotificationsSection() {
+  return (
+    <SettingsCard>
+      <SectionHeader
+        icon={Bell}
+        title="Notificaciones al teléfono"
+        subtitle="Actívalas en tu teléfono y mira quién ya las tiene"
+      />
+      <Separator className="bg-white/10" />
+      <PushSettingsPanel />
+    </SettingsCard>
+  );
+}
+
 /* ── Notificaciones automáticas (aditivo) ── */
 type NotificationSettingRow = {
   id: string;
@@ -2134,6 +2149,7 @@ export default function AdminSettings() {
           <GoogleCalendarSection />
           {isAdmin && <CoachAccessSection />}
           {isAdmin && <StaffAccessSection />}
+          {isAdmin && <PushNotificationsSection />}
           <StudentEmailsSection data={studentEmails} userId={userId} />
           <AcademyKnowledgeBaseSection />
           <EmailDomainSection />

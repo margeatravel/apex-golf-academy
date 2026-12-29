@@ -18,6 +18,69 @@ function iosStepsSeen(): boolean {
   }
 }
 
+interface PushActivationDialogProps {
+  open: boolean;
+  iosSteps: boolean;
+  loading: boolean;
+  error: string | null;
+  onActivate: () => void;
+  onClose: () => void;
+}
+
+/** What the student sees; also opened from the coach settings as a preview. */
+export function PushActivationDialog({ open, iosSteps, loading, error, onActivate, onClose }: PushActivationDialogProps) {
+  const { language } = useLanguage();
+  const es = language === 'es';
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-2xl text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/15">
+          <Bell className="h-7 w-7 text-gold-accent" aria-hidden="true" />
+        </div>
+        <DialogTitle className="text-center text-xl text-ivory">
+          {es ? 'Activa tus notificaciones' : 'Turn on notifications'}
+        </DialogTitle>
+        <DialogDescription className="text-center text-sm text-ivory/75">
+          {es
+            ? 'Te avisamos en tu teléfono cuando tengas un video nuevo, una clase o un paquete.'
+            : 'Get a phone alert when you have a new video, lesson or package.'}
+        </DialogDescription>
+
+        {iosSteps ? (
+          <>
+            <ol className="space-y-3 rounded-xl bg-white/5 p-4 text-left text-sm text-ivory/90">
+              <li className="flex items-center gap-3">
+                <Share className="h-5 w-5 flex-shrink-0 text-gold-accent" aria-hidden="true" />
+                {es ? '1. Toca el botón Compartir de Safari' : '1. Tap the Share button in Safari'}
+              </li>
+              <li className="flex items-center gap-3">
+                <SquarePlus className="h-5 w-5 flex-shrink-0 text-gold-accent" aria-hidden="true" />
+                {es ? '2. Elige "Agregar a inicio"' : '2. Choose "Add to Home Screen"'}
+              </li>
+              <li className="flex items-center gap-3">
+                <Bell className="h-5 w-5 flex-shrink-0 text-gold-accent" aria-hidden="true" />
+                {es ? '3. Abre Margea desde ahí y toca Activar' : '3. Open Margea from there and tap Turn on'}
+              </li>
+            </ol>
+            <Button className="h-12 w-full rounded-full" onClick={onClose}>
+              {es ? 'Entendido' : 'Got it'}
+            </Button>
+          </>
+        ) : (
+          <>
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <Button className="h-12 w-full rounded-full" disabled={loading} onClick={onActivate}>
+              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {es ? 'Activar' : 'Turn on'}
+            </Button>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /**
  * One-time pop-up inviting the student to turn on phone notifications.
  * "Activar" asks the phone for permission; the X only closes it.
@@ -26,8 +89,6 @@ function iosStepsSeen(): boolean {
  */
 export function PushActivationPopup() {
   const { user } = useAuth();
-  const { language } = useLanguage();
-  const es = language === 'es';
   const { platform, isStandalone } = useInstallPrompt();
   const { ready, isSupported, isSubscribed, permission, loading, error, subscribe } = usePushNotifications();
   const [eligible, setEligible] = useState(false);
@@ -92,50 +153,13 @@ export function PushActivationPopup() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-2xl text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/15">
-          <Bell className="h-7 w-7 text-gold-accent" aria-hidden="true" />
-        </div>
-        <DialogTitle className="text-center text-xl text-ivory">
-          {es ? 'Activa tus notificaciones' : 'Turn on notifications'}
-        </DialogTitle>
-        <DialogDescription className="text-center text-sm text-ivory/75">
-          {es
-            ? 'Te avisamos en tu teléfono cuando tengas un video nuevo, una clase o un paquete.'
-            : 'Get a phone alert when you have a new video, lesson or package.'}
-        </DialogDescription>
-
-        {iosSteps ? (
-          <>
-            <ol className="space-y-3 rounded-xl bg-white/5 p-4 text-left text-sm text-ivory/90">
-              <li className="flex items-center gap-3">
-                <Share className="h-5 w-5 flex-shrink-0 text-gold-accent" aria-hidden="true" />
-                {es ? '1. Toca el botón Compartir de Safari' : '1. Tap the Share button in Safari'}
-              </li>
-              <li className="flex items-center gap-3">
-                <SquarePlus className="h-5 w-5 flex-shrink-0 text-gold-accent" aria-hidden="true" />
-                {es ? '2. Elige "Agregar a inicio"' : '2. Choose "Add to Home Screen"'}
-              </li>
-              <li className="flex items-center gap-3">
-                <Bell className="h-5 w-5 flex-shrink-0 text-gold-accent" aria-hidden="true" />
-                {es ? '3. Abre Margea desde ahí y toca Activar' : '3. Open Margea from there and tap Turn on'}
-              </li>
-            </ol>
-            <Button className="h-12 w-full rounded-full" onClick={close}>
-              {es ? 'Entendido' : 'Got it'}
-            </Button>
-          </>
-        ) : (
-          <>
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button className="h-12 w-full rounded-full" disabled={loading} onClick={() => void activate()}>
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {es ? 'Activar' : 'Turn on'}
-            </Button>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+    <PushActivationDialog
+      open={open}
+      iosSteps={iosSteps}
+      loading={loading}
+      error={error}
+      onActivate={() => void activate()}
+      onClose={close}
+    />
   );
 }
