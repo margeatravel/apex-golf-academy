@@ -29,7 +29,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 const db = supabase as any;
-const box = 'rounded-lg border border-white/10 bg-white/5 p-4 space-y-3';
+const box = 'rounded-lg league-glass p-4 space-y-3';
 const field = 'bg-white/5 border-white/15 text-ivory';
 const gold = 'bg-gold-accent text-black hover:bg-gold-accent/90';
 const money = (n: number) => `$${n.toLocaleString('es-MX')}`;
@@ -156,7 +156,7 @@ export default function AdminRanking() {
             )}
 
             {season && !closed && rounds.length < 24 && (
-              <details className="rounded-lg border border-white/10 bg-white/5 p-4">
+              <details className="rounded-lg league-glass p-4">
                 <summary className="cursor-pointer text-ivory font-semibold">{L('Agregar otra etapa', 'Add another stage')}</summary>
                 <div className="space-y-3 pt-3">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -170,7 +170,7 @@ export default function AdminRanking() {
             )}
 
             {season && rounds.some((r) => !r.date_confirmed) && (
-              <p className="text-sm text-ivory/80">{L('Las fechas tentativas ya las ven los alumnos. Abre cada etapa y confirma su fecha para que se puedan inscribir.', 'Students already see the tentative dates. Open each stage and confirm its date so they can sign up.')}</p>
+              <p className="rounded-lg league-glass px-4 py-3 text-sm text-ivory/80">{L('Las fechas tentativas ya las ven los alumnos. Abre cada etapa y confirma su fecha para que se puedan inscribir.', 'Students already see the tentative dates. Open each stage and confirm its date so they can sign up.')}</p>
             )}
 
             {season && rounds.map((round, i) => (
@@ -183,7 +183,7 @@ export default function AdminRanking() {
             ))}
 
             {season && (
-              <section className="space-y-3">
+              <section className={box}>
                 <h2 className="text-ivory font-semibold">{L('Ranking anual', 'Annual ranking')}</h2>
                 {ranking.length > 0 ? <SeasonTable rows={ranking} es={es} /> : <p className="text-sm text-ivory/80">{L('Se llena solo cuando apruebes las tarjetas de la primera etapa.', 'It fills in once you approve the first stage’s cards.')}</p>}
               </section>
@@ -221,7 +221,7 @@ export default function AdminRanking() {
 }
 
 const Stat = ({ a, b }: { a: string; b: string }) => (
-  <div className="rounded-lg bg-white/5 border border-white/10 px-2 py-3">
+  <div className="rounded-lg league-glass px-2 py-3">
     <p className="text-xs text-ivory/70">{a}</p>
     <p className="text-lg font-semibold text-ivory">{b}</p>
   </div>
@@ -260,7 +260,7 @@ function Stage({ round, stageNo, entries, all, results, siblings, playedAfter, s
   };
 
   return (
-    <section className="rounded-lg border border-white/10 bg-white/5">
+    <section className="rounded-lg league-glass">
       <button type="button" aria-expanded={open} onClick={toggle} className="w-full flex items-center gap-3 px-4 py-3 text-left">
         <span className="flex-1 min-w-0">
           <span className="block text-ivory font-semibold">{round.name} · {date}</span>

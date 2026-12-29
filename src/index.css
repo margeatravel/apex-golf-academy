@@ -370,6 +370,14 @@
     background: rgba(14, 22, 32, 0.62);
   }
 
+  /* Junior Golf League: glass más sólido para que el fondo no compita con el texto */
+  .league-glass {
+    background: rgba(10, 20, 16, 0.8);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+
   /* ===== GLASS HEADER ===== */
   .glass-header {
     background: rgba(0, 0, 0, 0.4);

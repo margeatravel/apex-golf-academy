@@ -19,7 +19,7 @@ import { ApexMark } from '@/components/ApexBrand';
 import { LanguageToggle } from '@/components/LanguageToggle';
 
 const db = supabase as any;
-const box = 'rounded-lg border border-white/10 bg-white/5 p-4 space-y-3';
+const box = 'rounded-lg league-glass p-4 space-y-3';
 const h2 = 'text-ivory font-semibold text-base';
 const gold = 'bg-gold-accent text-black hover:bg-gold-accent/90';
 
@@ -96,7 +96,7 @@ export default function StudentRanking() {
       </header>
 
       <main className="container mx-auto px-4 py-6 max-w-2xl space-y-5">
-        <div>
+        <div className="rounded-lg league-glass px-4 py-3">
           <h1 className="font-heading text-2xl font-bold text-foreground">{season?.name ?? 'Margea Junior Golf League'}</h1>
           <p className="text-ivory/70 text-sm mt-1">{L('Una etapa al mes · 9 hoyos', 'One stage a month · 9 holes')}{season ? ` · ${season.year}` : ''}</p>
         </div>
@@ -121,7 +121,7 @@ export default function StudentRanking() {
                 {players.map((p) => (
                   <button
                     key={p.student_id} type="button" aria-pressed={p.student_id === pid} onClick={() => setPicked(p.student_id)}
-                    className={`min-h-[40px] px-4 rounded-full border text-sm ${p.student_id === pid ? 'bg-gold-accent text-black border-gold-accent' : 'border-white/15 text-ivory/80'}`}
+                    className={`min-h-[40px] px-4 rounded-full border text-sm ${p.student_id === pid ? 'bg-gold-accent text-black border-gold-accent' : 'league-glass text-ivory'}`}
                   >
                     {p.is_self ? L('Yo', 'Me') : p.full_name}
                   </button>
@@ -192,15 +192,15 @@ export default function StudentRanking() {
               </section>
             )}
 
-            <section className="space-y-3">
+            <section className={box}>
               <h2 className={h2}>{L('Ranking anual', 'Annual ranking')}</h2>
               {ranking.length ? <SeasonTable rows={ranking} mine={mineIds} es={es} /> : <p className="text-sm text-ivory/70">{L('Aún no hay resultados.', 'No results yet.')}</p>}
               <p className="text-sm text-ivory/70">{L('Fondo anual para premios', 'Annual prize fund')}: <b className="text-ivory">${fund.toLocaleString('es-MX')}</b></p>
             </section>
 
-            <section className="space-y-2">
+            <section className={box}>
               <h2 className={h2}>{L('Calendario', 'Calendar')}</h2>
-              <ul className="rounded-lg border border-white/10 bg-white/5 px-4 text-sm">
+              <ul className="text-sm">
                 {rounds.map((r) => (
                   <li key={r.id} className="flex justify-between gap-3 py-2.5 border-b border-white/10 last:border-0">
                     <span className="text-ivory">{r.name}</span>
@@ -211,7 +211,7 @@ export default function StudentRanking() {
             </section>
 
             {shown && (
-              <section className="space-y-3">
+              <section className={box}>
                 <h2 className={h2}>{L('Resultados por etapa', 'Results by stage')}</h2>
                 <div className="flex flex-wrap gap-2" role="group" aria-label={L('Etapa', 'Stage')}>
                   {withResults.map((r) => (
@@ -223,7 +223,7 @@ export default function StudentRanking() {
                 </div>
                 <StageTable rows={stages.get(shown.id) ?? []} mine={mineIds} es={es} />
                 {myRow && (
-                  <div className={`${box} text-sm text-ivory/80`}>
+                  <div className="border-t border-white/10 pt-3 space-y-1.5 text-sm text-ivory/80">
                     <p className="text-ivory font-semibold">{myRow.player_name}: {myRow.total} {L('puntos', 'points')}</p>
                     <Line a={`${L('Tu lugar', 'Your place')}: ${myRow.place}`} b={myRow.placePoints} />
                     <Line a={myRow.pairPlace ? `${L('Lugar de tu pareja', 'Pair place')}: ${myRow.pairPlace}` : L('Pareja: falta la otra tarjeta', 'Pair: the other card is missing')} b={myRow.pairPoints} />
