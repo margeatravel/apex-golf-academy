@@ -2,7 +2,7 @@ import { safeAfterPackageStates, isTimeReleased } from '@/lib/afterPackage';
 import { supabase } from '@/integrations/supabase/client';
 import { timeToMinutes, getSlotDurationMinutes } from '@/components/calendar/calendarTypes';
 import { weekdayOfDate, formatTime12 } from '@/lib/affectedStudentsOnDate';
-import { isCadenceWeek } from '@/lib/recurringCadence';
+import { isCadenceWeek, cadencesOverlap, firstWeekdayOnOrAfter } from '@/lib/recurringCadence';
 import { fetchMovedOccurrenceKeys } from '@/components/calendar/movedOccurrences';
 
 /**
@@ -232,4 +232,79 @@ export async function findWeeklySlotConflicts(opts: {
     }
   }
   return out;
+}
+
+/**
+ * Explains a weekly-spot clash when everything in the way is an every-N-weeks
+ * recurring slot: those off weeks are already offered to students in Lugar
+ * Prioritario (priority-spots builds the same windows), so the coach does not
+ * need to open the time. Returns null when a plain "Choca con" still applies
+ * (a weekly slot or another fixed spot is in the way, or no week is free).
+ * Phase math mirrors priority-spots: first date after today, cadences 2 and 3.
+ */
+export async function alternatingSpotHint(opts: {
+  weekday: number;
+  time: string;
+  durationMinutes: number;
+  lessonType?: string | null;
+  coachId?: string | null;
+}): Promise<string | null> {
+  if (!opts.time) return null;
+  const start = timeToMinutes(opts.time);
+  const end = start + getSlotDurationMinutes({ duration_minutes: opts.durationMinutes, lesson_type: opts.lessonType ?? null });
+  const overlaps = (r: any) => {
+    const s = timeToMinutes(r.start_time);
+    return s < end && start < s + getSlotDurationMinutes(r);
+  };
+  let rq: any = supabase
+    .from('recurring_lesson_slots')
+    .select('id, student_id, start_time, duration_minutes, lesson_type, interval_weeks, interval_anchor, ends_on')
+    .eq('weekday', opts.weekday)
+    .eq('is_active', true);
+  let fq: any = supabase
+    .from('fixed_schedule_slots')
+    .select('id, start_time, duration_minutes, lesson_type')
+    .eq('day_of_week', opts.weekday)
+    .is('specific_date', null);
+  if (opts.coachId) { rq = rq.eq('coach_id', opts.coachId); fq = fq.eq('coach_id', opts.coachId); }
+  const [rRes, fRes] = await Promise.all([rq, fq]);
+  if (rRes.error || fRes.error) return null;
+  if (((fRes.data as any[]) || []).some(overlaps)) return null;
+
+  // Today in Cancún (fixed UTC-5), same as priority-spots.
+  const today = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+  const occupants = ((rRes.data as any[]) || [])
+    .filter(overlaps)
+    .filter((r) => !(r.ends_on && String(r.ends_on).slice(0, 10) < today));
+  if (occupants.length === 0) return null;
+  if (occupants.some((r) => !(Number(r.interval_weeks) > 1) || !r.interval_anchor)) return null;
+
+  const plus = (d: string, n: number) => {
+    const [y, m, dd] = d.split('-').map(Number);
+    const x = new Date(Date.UTC(y, m - 1, dd + n));
+    return x.toISOString().slice(0, 10);
+  };
+  const first = firstWeekdayOnOrAfter(plus(today, 1), opts.weekday);
+  const fmtDay = (d: string) => {
+    const [y, m, dd] = d.split('-').map(Number);
+    return new Date(y, m - 1, dd, 12).toLocaleDateString('es-MX', { day: 'numeric', month: 'long' });
+  };
+  const offers: string[] = [];
+  for (const m of [2, 3]) {
+    const free: string[] = [];
+    for (let k = 0; k < m; k++) {
+      const cand = plus(first, 7 * k);
+      const clash = occupants.some((r) =>
+        cadencesOverlap(m, cand, Number(r.interval_weeks), String(r.interval_anchor).slice(0, 10)));
+      if (!clash) free.push(fmtDay(cand));
+    }
+    if (free.length) offers.push(`cada ${m} semanas, desde el ${free.join(' o el ')}`);
+  }
+  if (offers.length === 0) return null;
+
+  const names = await nameMap(occupants.map((r) => r.student_id));
+  const who = occupants
+    .map((r) => `${names.get(r.student_id) || 'Otro alumno'} tiene este horario cada ${Number(r.interval_weeks)} semanas`)
+    .join('; ');
+  return `${who}. Sus semanas libres ya se ofrecen a los alumnos en Lugar Prioritario (${offers.join('; ')}). No hace falta abrirlo.`;
 }

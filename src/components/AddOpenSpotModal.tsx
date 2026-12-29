@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react';
-import { findSlotConflicts, findWeeklySlotConflicts } from '@/lib/lessonSlotConflicts';
+import { findSlotConflicts, findWeeklySlotConflicts, alternatingSpotHint } from '@/lib/lessonSlotConflicts';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -88,6 +88,27 @@ export function AddOpenSpotModal({ open, onOpenChange, defaultDay = 1, defaultDa
     }
   }, [open, defaultDay, defaultDate, defaultTime, allowWeekly]);
 
+  // Shown before saving (weekly mode): a picked day/time belongs to an
+  // every-N-weeks slot whose free weeks students can already take.
+  const [weeklyHint, setWeeklyHint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || mode !== 'weekly' || !user?.id || isDemoModeActive() || selectedDays.length === 0) {
+      setWeeklyHint(null);
+      return;
+    }
+    let live = true;
+    Promise.all(selectedDays.map((weekday) => alternatingSpotHint({
+      weekday,
+      time: startTime.slice(0, 5),
+      durationMinutes: durationForLessonType(lessonType),
+      lessonType,
+      coachId: user.id,
+    }).then((h) => (h && selectedDays.length > 1 ? `${WEEKDAYS_SHORT[weekday]}: ${h}` : h))))
+      .then((hs) => { if (live) setWeeklyHint(hs.filter(Boolean).join(' ') || null); })
+      .catch(() => { if (live) setWeeklyHint(null); });
+    return () => { live = false; };
+  }, [open, mode, selectedDays, startTime, lessonType, user?.id]);
+
   const toggleDay = (day: number) => {
     setSelectedDays((prev) =>
       prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort()
@@ -155,7 +176,16 @@ export function AddOpenSpotModal({ open, onOpenChange, defaultDay = 1, defaultDa
                 lessonType: r.lesson_type,
                 coachId: user!.id,
               });
-          if (c.length > 0) throw new Error(`Choca con ${c.join(', ')}. No se guardó.`);
+          if (c.length > 0) {
+            const hint = r.specific_date ? null : await alternatingSpotHint({
+              weekday: r.day_of_week,
+              time: String(r.start_time).slice(0, 5),
+              durationMinutes: r.duration_minutes,
+              lessonType: r.lesson_type,
+              coachId: user!.id,
+            });
+            throw new Error(hint ?? `Choca con ${c.join(', ')}. No se guardó.`);
+          }
         }
       }
 
@@ -302,6 +332,12 @@ export function AddOpenSpotModal({ open, onOpenChange, defaultDay = 1, defaultDa
             <div className="space-y-2">
               <Label className="text-xs">Start time</Label>
               <HourPicker value={startTime} onChange={setStartTime} className="w-full" />
+            </div>
+          )}
+
+          {!oneTime && weeklyHint && (
+            <div className="rounded-md border border-[#F0C040]/40 bg-[#F0C040]/10 px-3 py-2 text-xs leading-relaxed text-ivory/90">
+              {weeklyHint}
             </div>
           )}
 

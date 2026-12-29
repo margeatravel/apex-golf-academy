@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { findSlotConflicts, findWeeklySlotConflicts } from '@/lib/lessonSlotConflicts';
+import { useEffect, useState } from 'react';
+import { findSlotConflicts, findWeeklySlotConflicts, alternatingSpotHint } from '@/lib/lessonSlotConflicts';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -39,6 +39,20 @@ export default function AdminFixedSchedule() {
   const [addLessonType, setAddLessonType] = useState('Range');
   const [addNotes, setAddNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  // Shown before saving: the picked day/time belongs to an every-N-weeks slot.
+  const [addHint, setAddHint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!addOpen || !user?.id || isDemoModeActive()) { setAddHint(null); return; }
+    let live = true;
+    alternatingSpotHint({
+      weekday: addDay,
+      time: addTime.slice(0, 5),
+      durationMinutes: parseInt(addDuration, 10),
+      lessonType: addLessonType,
+      coachId: user.id,
+    }).then((h) => { if (live) setAddHint(h); }).catch(() => { if (live) setAddHint(null); });
+    return () => { live = false; };
+  }, [addOpen, addDay, addTime, addDuration, addLessonType, user?.id]);
 
   const [actionSlot, setActionSlot] = useState<FixedSlot | null>(null);
   const [pendingDelete, setPendingDelete] = useState<FixedSlot | null>(null);
@@ -113,7 +127,16 @@ export default function AdminFixedSchedule() {
         lessonType: addLessonType,
         coachId: user.id,
       });
-      if (clashes.length > 0) throw new Error(`Choca con ${clashes.join(', ')}. No se guardó.`);
+      if (clashes.length > 0) {
+        const hint = await alternatingSpotHint({
+          weekday: addDay,
+          time: addTime.slice(0, 5),
+          durationMinutes: parseInt(addDuration, 10),
+          lessonType: addLessonType,
+          coachId: user.id,
+        });
+        throw new Error(hint ?? `Choca con ${clashes.join(', ')}. No se guardó.`);
+      }
       const { error } = await supabase.from('fixed_schedule_slots').insert({
         day_of_week: addDay,
         start_time: addTime.length === 5 ? `${addTime}:00` : addTime,
@@ -283,6 +306,12 @@ export default function AdminFixedSchedule() {
                 </Select>
               </div>
             </div>
+
+            {addHint && (
+              <div className="rounded-md border border-[#F0C040]/40 bg-[#F0C040]/10 px-3 py-2 text-xs leading-relaxed text-ivory/90">
+                {addHint}
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label className="text-xs">Lesson type</Label>
