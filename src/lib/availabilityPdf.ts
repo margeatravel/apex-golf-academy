@@ -32,17 +32,39 @@ function fmtTime12(t: string): string {
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
 }
 
+/** Bookings open at most this many days ahead (booking_settings.max_advance_days). */
+const MAX_ADVANCE_DAYS = 60;
+
+/** "3 – 9 de enero" / "30 de diciembre – 2 de enero" */
+export function fmtRangeEs(start: string, end: string): string {
+  const day = (iso: string) => Number(iso.slice(8, 10));
+  const month = (iso: string) => new Intl.DateTimeFormat('es-MX', { timeZone: TZ, month: 'long' })
+    .format(new Date(`${iso}T12:00:00-05:00`));
+  if (start === end) return `${day(start)} de ${month(start)}`;
+  return start.slice(0, 7) === end.slice(0, 7)
+    ? `${day(start)} – ${day(end)} de ${month(end)}`
+    : `${day(start)} de ${month(start)} – ${day(end)} de ${month(end)}`;
+}
+
 /**
- * Coach-only printable PDF: free slots for the next 7 days (today + 6),
+ * The bookable part of a calendar week: past days are dropped. Null when the
+ * whole week is past or beyond the booking window.
+ */
+export function availabilityPdfRange(weekStart: string, weekEnd: string, today = todayCancunISO()) {
+  const start = weekStart < today ? today : weekStart;
+  if (weekEnd < today || start > addDaysISO(today, MAX_ADVANCE_DAYS)) return null;
+  return { start, end: weekEnd };
+}
+
+/**
+ * Coach-only printable PDF: free slots from `start` to `end` (the week open in the calendar),
  * sourced live from get-available-slots — the same source the student
  * booking modal uses. Every slot is a clickable deep-link that opens
  * /lessons with that date/time prefilled; availability is revalidated
  * live in the modal before confirming, so a stale PDF never books a
  * taken slot. QR at the end points to /lessons for print-and-post.
  */
-export async function downloadAvailabilityPdf(): Promise<number> {
-  const start = todayCancunISO();
-  const end = addDaysISO(start, 6);
+export async function downloadAvailabilityPdf(start: string, end: string): Promise<number> {
   const { data: sess } = await supabase.auth.getSession();
   const r = await fetch(
     `${SUPABASE_URL}/functions/v1/get-available-slots?startDate=${start}&endDate=${end}`,
@@ -63,7 +85,7 @@ export async function downloadAvailabilityPdf(): Promise<number> {
   doc.setTextColor(...GOLD); doc.setFont('helvetica', 'bold'); doc.setFontSize(22);
   doc.text('MARGEA GOLF ACADEMY', M, 58);
   doc.setTextColor(...IVORY); doc.setFontSize(15);
-  doc.text('Horarios disponibles · próximos 7 días', M, 82);
+  doc.text(`Horarios disponibles · ${fmtRangeEs(start, end)}`, M, 82);
   doc.setFontSize(10); doc.setTextColor(200, 195, 180);
   const generated = new Intl.DateTimeFormat('es-MX', {
     timeZone: TZ, day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit',
@@ -71,21 +93,20 @@ export async function downloadAvailabilityPdf(): Promise<number> {
   doc.text(`Generado el ${generated} (hora Cancún). Pica un horario para reservar.`, M, 100);
   doc.text('Disponibilidad sujeta a confirmación al reservar en la página.', M, 114);
   doc.setDrawColor(...GOLD); doc.setLineWidth(1.2); doc.line(M, 126, W - M, 126);
-  let y = 152;
+  let y = 144;
 
-  for (let i = 0; i < 7; i++) {
-    const iso = addDaysISO(start, i);
+  for (let iso = start; iso <= end; iso = addDaysISO(iso, 1)) {
     const slots = byDate.get(iso) ?? [];
     const rows = Math.max(1, Math.ceil(slots.length / 4));
-    const blockH = 30 + rows * 30 + 10;
-    if (y + blockH > H - M - 130) { doc.addPage(); bg(); y = M + 10; }
+    const blockH = slots.length ? 30 + rows * 30 + 4 : 52;
+    if (y + blockH > H - M) { doc.addPage(); bg(); y = M + 10; }
     doc.setFillColor(...CARD); doc.setDrawColor(...GOLD); doc.setLineWidth(0.6);
     doc.roundedRect(M, y, W - 2 * M, blockH, 8, 8, 'FD');
     doc.setTextColor(...GOLD); doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5);
     doc.text(fmtDay(iso), M + 14, y + 21);
     if (!slots.length) {
       doc.setTextColor(190, 185, 170); doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
-      doc.text('Sin horarios libres', M + 14, y + 44);
+      doc.text('Sin horarios libres', M + 14, y + 40);
     } else {
       const chipW = (W - 2 * M - 28 - 3 * 8) / 4;
       slots.forEach((slot, idx) => {
@@ -100,11 +121,11 @@ export async function downloadAvailabilityPdf(): Promise<number> {
         });
       });
     }
-    y += blockH + 12;
+    y += blockH + 8;
   }
 
   // QR to the booking page, for printing at the Range.
-  if (y + 130 > H - M) { doc.addPage(); bg(); y = M + 10; }
+  if (y + 104 > H - M + 12) { doc.addPage(); bg(); y = M + 10; }
   const qr = await QRCode.toDataURL(`${SITE}/lessons`, { width: 320, margin: 1 });
   doc.addImage(qr, 'PNG', M, y, 104, 104);
   doc.link(M, y, 104, 104, { url: `${SITE}/lessons` });

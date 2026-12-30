@@ -6,7 +6,7 @@ import { LanguageToggle } from '@/components/LanguageToggle';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { ChevronLeft, ChevronRight, Plus, ArrowLeft, CalendarDays, Loader2, RefreshCw, Ban, FileDown } from 'lucide-react';
-import { downloadAvailabilityPdf } from '@/lib/availabilityPdf';
+import { availabilityPdfRange, downloadAvailabilityPdf, fmtRangeEs } from '@/lib/availabilityPdf';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -100,6 +100,8 @@ export default function AdminCalendar() {
   }, [week]);
 
   const todayIso = toISODate(new Date());
+  // The PDF covers the week on screen (from today on in the current week).
+  const pdfRange = availabilityPdfRange(toISODate(week[0]), toISODate(week[6]));
 
   // ── action handlers
   const handleOpenSlot = (slot: SlotItem) => {
@@ -408,21 +410,22 @@ export default function AdminCalendar() {
             <Button
               size="sm"
               variant="outline"
-              disabled={pdfBusy}
+              disabled={pdfBusy || !pdfRange}
               onClick={async () => {
+                if (!pdfRange) return;
                 setPdfBusy(true);
                 try {
-                  const n = await downloadAvailabilityPdf();
-                  toast.success(`PDF listo: ${n} horarios libres en 7 días`);
+                  const n = await downloadAvailabilityPdf(pdfRange.start, pdfRange.end);
+                  toast.success(`PDF listo: ${n} horarios libres, ${fmtRangeEs(pdfRange.start, pdfRange.end)}`);
                 } catch (e: any) {
                   toast.error(e?.message || 'No se pudo generar el PDF');
                 } finally { setPdfBusy(false); }
               }}
               className="h-8 px-3 text-xs"
-              title="PDF imprimible con horarios libres de los próximos 7 días"
+              title={pdfRange ? "PDF con los horarios libres de la semana que estás viendo" : "Esta semana no se puede reservar"}
             >
               {pdfBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <FileDown className="h-3.5 w-3.5 mr-1" />}
-              PDF próxima semana
+              {pdfRange ? `PDF ${fmtRangeEs(pdfRange.start, pdfRange.end)}` : 'PDF de la semana'}
             </Button>
             {selection.toggleButton}
             <Button
