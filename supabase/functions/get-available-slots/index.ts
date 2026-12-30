@@ -287,6 +287,24 @@ serve(async (req) => {
           r.day_of_week === wd &&
           (r.specific_date == null || String(r.specific_date).slice(0, 10) === cursor),
       );
+      // (c) A recurring student's week the coach freed (skipped + open) is an
+      // open spot on this date even without a fixed_schedule_slots row — the
+      // coach calendar paints it as "Open spot" (skipped_week) and
+      // book-lesson already accepts it.
+      for (const l of lessons || []) {
+        if (l.lesson_date !== cursor || !l.lesson_time || !l.recurring_slot_id) continue;
+        if (l.skipped !== true || l.skip_keep_closed === true) continue;
+        const r = (recurringSlots || []).find((x: any) => x.id === l.recurring_slot_id);
+        if (!r) continue; // schedule ended: the calendar shows nothing here
+        if (r.starts_on && cursor < String(r.starts_on).slice(0, 10)) continue;
+        if (r.ends_on && cursor >= String(r.ends_on).slice(0, 10)) continue;
+        if (r.paused_until && cursor < String(r.paused_until).slice(0, 10)) continue;
+        daySlots.push({
+          day_of_week: wd, specific_date: cursor, student_id: null, is_available: true,
+          start_time: l.lesson_time, duration_minutes: l.duration_minutes,
+          lesson_type: l.lesson_type, coach_id: targetCoachId,
+        } as any);
+      }
       const blockRanges = partialBlocks.get(cursor) ?? [];
       const slots: string[] = [];
 
