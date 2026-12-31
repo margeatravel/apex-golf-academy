@@ -1,3 +1,4 @@
+import { fairwaysForRound } from '@/lib/courseFairways';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -300,6 +301,13 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved, t
     setCoursePar(holesPlayed === 9 ? Math.round(c.par / 2) : c.par);
   }, [holesPlayed]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Fairways disponibles según el campo (Puerto Cancún tiene 13, no 14)
+  const fairwaysTotal = fairwaysForRound(
+    courseOptions.find((c) => c.id === courseId)?.name,
+    holesPlayed,
+    nineSide,
+  );
+
   const score = parseInt(totalScore, 10);
   const overUnder = !isNaN(score) ? score - coursePar : null;
   const overUnderLabel =
@@ -386,7 +394,7 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved, t
             }
           : {
               fairways_hit: num(fairwaysHit),
-              fairways_total: fairwaysHit !== '' ? (holesPlayed === 9 ? 7 : 14) : null,
+              fairways_total: fairwaysHit !== '' ? fairwaysTotal : null,
               greens_in_regulation: num(gir),
               putts: num(putts),
               penalties: null,
@@ -755,14 +763,14 @@ export function LogRoundModal({ open, onOpenChange, studentId, round, onSaved, t
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5 min-w-0">
               <Label htmlFor="fir" className="text-ivory/70 text-xs">
-                {t('prozone2.logRound.fairwaysHit')} <span className="text-ivory/40">/ {holesPlayed === 9 ? 7 : 14}</span>
+                {t('prozone2.logRound.fairwaysHit')} <span className="text-ivory/40">/ {fairwaysTotal}</span>
               </Label>
               <Input
                 id="fir"
                 type="number"
                 inputMode="numeric"
                 min={0}
-                max={holesPlayed === 9 ? 7 : 14}
+                max={fairwaysTotal}
                 value={fairwaysHit}
                 onChange={(e) => setFairwaysHit(e.target.value)}
                 className="bg-white/5 border-white/10 text-ivory w-full"
