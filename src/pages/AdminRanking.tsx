@@ -76,6 +76,7 @@ export default function AdminRanking() {
   const season = data?.season ?? null;
   const rounds = useMemo(() => sortRounds(data?.rounds ?? []), [data?.rounds]);
   const entries = data?.entries ?? [];
+  const pending = entries.filter((e) => e.card_status === 'submitted');
   const closed = season?.status === 'closed';
   const stages = useMemo(() => computeStages(rounds, data?.board ?? []), [rounds, data?.board]);
   const ranking = useMemo(() => computeSeason(stages, closed), [stages, closed]);
@@ -118,7 +119,7 @@ export default function AdminRanking() {
 
   return (
     <div className="app-bg min-h-screen pb-mobile-safe">
-      <InternalHeader title="Junior Golf League" subtitle={L('Etapas, parejas, cuotas y ranking', 'Stages, pairs, fees and ranking')} backTo="/admin" />
+      <InternalHeader title="Junior Golf League" subtitle={L('Etapas, parejas y ranking', 'Stages, pairs and ranking')} backTo="/admin" />
       <main className="container mx-auto px-4 py-6 max-w-3xl space-y-5">
         {isLoading ? (
           <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-gold-accent" /></div>
@@ -134,6 +135,20 @@ export default function AdminRanking() {
                 <Stat a={L('Etapas', 'Stages')} b={String(rounds.length)} />
                 <Stat a={L('Jugadores', 'Players')} b={String(new Set(entries.map((e) => e.student_id)).size)} />
                 <Stat a={L('Fondo anual', 'Annual fund')} b={money(paidTotal * LEAGUE_FEE.fund)} />
+              </section>
+            )}
+
+            {pending.length > 0 && (
+              <section className={box}>
+                <h2 className="text-ivory font-semibold">{L('Tarjetas por revisar', 'Cards to review')}</h2>
+                <ul className="text-sm">
+                  {pending.map((e) => (
+                    <li key={e.id} className="flex items-center justify-between gap-3 border-b border-white/10 py-2 last:border-0">
+                      <span className="min-w-0 text-ivory">{e.player_name}<span className="block text-xs text-ivory/70">{rounds.find((r) => r.id === e.round_id)?.name}{e.gross != null ? ` · Score ${e.gross}` : ''}</span></span>
+                      <Button size="sm" className={gold} onClick={() => { setOpenId(e.round_id); setTimeout(() => document.getElementById(`stage-${e.round_id}`)?.scrollIntoView({ behavior: 'smooth' }), 50); }}>{L('Revisar', 'Review')}</Button>
+                    </li>
+                  ))}
+                </ul>
               </section>
             )}
 
@@ -242,7 +257,6 @@ function Stage({ round, stageNo, entries, all, results, siblings, playedAfter, s
   const [cardFor, setCardFor] = useState<string | null>(null);
   const paid = entries.filter((e) => e.fee_paid).length;
   const review = entries.filter((e) => e.card_status === 'submitted');
-  const noHcp = entries.filter((e) => e.assigned_handicap == null).length;
   const started = round.round_date <= cancunDate();
   const pairs = [...new Set(entries.map((e) => e.pair_no).filter((n): n is number => n != null))].sort((a, b) => a - b);
   const known = all.find((e) => e.student_id === addId && e.assigned_handicap != null)?.assigned_handicap ?? null;
@@ -260,13 +274,13 @@ function Stage({ round, stageNo, entries, all, results, siblings, playedAfter, s
   };
 
   return (
-    <section className="rounded-lg league-glass">
+    <section id={`stage-${round.id}`} className="rounded-lg league-glass scroll-mt-20">
       <button type="button" aria-expanded={open} onClick={toggle} className="w-full flex items-center gap-3 px-4 py-3 text-left">
         <span className="flex-1 min-w-0">
           <span className="block text-ivory font-semibold">{round.name} · {date}</span>
-          <span className="block text-ivory/70 text-sm">{round.date_confirmed ? '' : `${L('Fecha tentativa', 'Tentative date')} · `}{entries.length} {L('confirmados', 'confirmed')} · {paid} {L('pagados', 'paid')}</span>
+          <span className="block text-ivory/70 text-sm">{round.date_confirmed ? '' : `${L('Fecha tentativa', 'Tentative date')} · `}{entries.length} {L('confirmados', 'confirmed')}</span>
         </span>
-        {(review.length > 0 || noHcp > 0) && <span className="rounded-full bg-gold-accent text-black text-xs font-semibold px-2.5 py-1">{review.length + noHcp} {L('por revisar', 'to review')}</span>}
+        {review.length > 0 && <span className="rounded-full bg-gold-accent text-black text-xs font-semibold px-2.5 py-1">{review.length} {L('por revisar', 'to review')}</span>}
         <ChevronDown className={`h-5 w-5 text-ivory/60 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -345,9 +359,9 @@ function Stage({ round, stageNo, entries, all, results, siblings, playedAfter, s
 
           {paid > 0 && (
             <div className="text-sm text-ivory/80 space-y-1">
-              <h3 className="text-ivory font-semibold text-sm">{L('Cuotas cobradas', 'Fees collected')}: {money(paid * LEAGUE_FEE.total)}</h3>
-              <p>{L('Premios en vales', 'Voucher prizes')}: 1º {money(paid * STAGE_PRIZE_PER_PLAYER[0])} · 2º {money(paid * STAGE_PRIZE_PER_PLAYER[1])} · 3º {money(paid * STAGE_PRIZE_PER_PLAYER[2])}</p>
-              <p>{L('Fondo anual', 'Annual fund')}: {money(paid * LEAGUE_FEE.fund)} · {L('Coach en campo', 'On-course coaching')}: {money(paid * LEAGUE_FEE.coach)}</p>
+              <h3 className="text-ivory font-semibold text-sm">{L('Premios en vales', 'Voucher prizes')}</h3>
+              <p>1º {money(paid * STAGE_PRIZE_PER_PLAYER[0])} · 2º {money(paid * STAGE_PRIZE_PER_PLAYER[1])} · 3º {money(paid * STAGE_PRIZE_PER_PLAYER[2])}</p>
+              <p>{L('Fondo anual', 'Annual fund')}: {money(paid * LEAGUE_FEE.fund)}</p>
             </div>
           )}
 

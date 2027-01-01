@@ -1,4 +1,6 @@
-import { STAGE_PRIZE_PER_PLAYER, type SeasonRow, type StageRow } from '@/lib/ranking';
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { STAGE_PRIZE_PER_PLAYER, leagueHandicap, type SeasonRow, type StageRow } from '@/lib/ranking';
 
 const th = 'px-2 py-2 text-right font-medium';
 const td = 'px-2 py-2.5 text-right';
@@ -6,39 +8,104 @@ const wrap = 'overflow-x-auto rounded-lg border border-white/10';
 const head = 'bg-white/5 text-[11px] text-ivory/60';
 const rowCls = (mine: boolean) => (mine ? 'bg-gold-accent/15 text-ivory' : 'text-ivory/85 odd:bg-white/[0.02]');
 
-/** Ranking anual con el desglose de puntos. */
-export function SeasonTable({ rows, mine = [], es }: { rows: SeasonRow[]; mine?: string[]; es: boolean }) {
+const PARTS = [
+  { key: 'placePoints', es: 'Lugar', en: 'Place', color: '#F0C040' },
+  { key: 'pairPoints', es: 'Pareja', en: 'Pair', color: '#8FC9A8' },
+  { key: 'improvePoints', es: 'Mejora', en: 'Improvement', color: '#F7F4EC' },
+  { key: 'hcpPoints', es: 'Pegar handicap', en: 'Playing to handicap', color: '#D98F5C' },
+  { key: 'bonus', es: 'Bono de asistencia', en: 'Attendance bonus', color: '#8AB4D8' },
+] as const;
+
+/** De dónde salen los puntos de un jugador. */
+function Breakdown({ row, es }: { row: SeasonRow; es: boolean }) {
+  const parts = PARTS.filter((p) => p.key !== 'bonus' || row.bonus > 0);
   return (
-    <div className={wrap}>
-      <table className="w-full text-sm">
-        <thead>
-          <tr className={head}>
-            <th className="px-2 py-2 text-left font-medium">#</th>
-            <th className="px-2 py-2 text-left font-medium">{es ? 'Jugador' : 'Player'}</th>
-            <th className={th}>{es ? 'Etapas' : 'Stages'}</th>
-            <th className={`${th} hidden sm:table-cell`}>{es ? 'Lugar' : 'Place'}</th>
-            <th className={`${th} hidden sm:table-cell`}>{es ? 'Pareja' : 'Pair'}</th>
-            <th className={`${th} hidden sm:table-cell`}>{es ? 'Mejora' : 'Improved'}</th>
-            <th className={`${th} hidden sm:table-cell`}>Hcp</th>
-            <th className={th}>{es ? 'Puntos' : 'Points'}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.student_id} className={rowCls(mine.includes(r.student_id))}>
-              <td className="px-2 py-2.5 font-semibold text-gold-accent">{r.position}</td>
-              <td className="px-2 py-2.5 font-medium">{r.player_name}</td>
-              <td className={td}>{r.stages}</td>
-              <td className={`${td} hidden sm:table-cell`}>{r.placePoints}</td>
-              <td className={`${td} hidden sm:table-cell`}>{r.pairPoints}</td>
-              <td className={`${td} hidden sm:table-cell`}>{r.improvePoints}</td>
-              <td className={`${td} hidden sm:table-cell`}>{r.hcpPoints}</td>
-              <td className={`${td} font-bold`}>{r.total.toLocaleString('es-MX')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-2 pb-1">
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded" aria-hidden="true">
+        {parts.filter((p) => row[p.key] > 0).map((p) => <span key={p.key} style={{ flexGrow: row[p.key], flexBasis: 0, background: p.color }} />)}
+      </div>
+      <ul className="grid gap-x-6 gap-y-1 text-sm text-ivory/85 sm:grid-cols-2">
+        {parts.map((p) => (
+          <li key={p.key} className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: p.color }} aria-hidden="true" />
+            <span className="flex-1">{es ? p.es : p.en}</span>
+            <b className="text-ivory">{row[p.key].toLocaleString('es-MX')}</b>
+          </li>
+        ))}
+      </ul>
     </div>
+  );
+}
+
+/** Los tres primeros del año. Con menos de tres jugadores no se muestra. */
+function Podium({ rows, es }: { rows: SeasonRow[]; es: boolean }) {
+  if (rows.length < 3) return null;
+  const cell = (r: SeasonRow, first: boolean) => {
+    // El color global de los <p> taparía el negro sobre dorado.
+    const ink = first ? { color: '#1a1405' } : undefined;
+    return (
+    <li key={r.student_id} className={`min-w-0 rounded-lg px-1.5 text-center ${first ? 'bg-gold-accent py-5 text-black' : 'border border-white/10 bg-white/10 py-3 text-ivory'}`}>
+      <p style={ink} className={`font-heading font-bold ${first ? 'text-2xl' : 'text-lg text-gold-accent'}`}>{r.position}{es ? 'º' : ''}</p>
+      <p style={ink} className="break-words text-sm font-medium leading-tight">{r.player_name}</p>
+      <p style={ink} className="mt-1 text-base font-bold">{r.total.toLocaleString('es-MX')}</p>
+    </li>
+    );
+  };
+  return <ol className="grid grid-cols-3 items-end gap-2" aria-label={es ? 'Primeros lugares' : 'Top three'}>{cell(rows[1], false)}{cell(rows[0], true)}{cell(rows[2], false)}</ol>;
+}
+
+/** Ranking anual: podio y lista. Al tocar a un jugador se ve su desglose. */
+export function SeasonTable({ rows, mine = [], es }: { rows: SeasonRow[]; mine?: string[]; es: boolean }) {
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
+  const shown = open === undefined ? rows.find((r) => mine.includes(r.student_id))?.student_id ?? null : open;
+  return (
+    <div className="space-y-3">
+      <Podium rows={rows} es={es} />
+      <ul className="overflow-hidden rounded-lg border border-white/10">
+        {rows.map((r) => {
+          const on = shown === r.student_id;
+          return (
+            <li key={r.student_id} className={`border-b border-white/10 last:border-0 ${mine.includes(r.student_id) ? 'bg-gold-accent/15' : ''}`}>
+              <button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : r.student_id)} className="flex min-h-[48px] w-full items-center gap-3 px-3 py-2 text-left text-sm text-ivory">
+                <span className="w-6 font-semibold text-gold-accent">{r.position}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{r.player_name}</span>
+                  <span className="block text-xs text-ivory/70">{r.stages} {es ? (r.stages === 1 ? 'etapa' : 'etapas') : r.stages === 1 ? 'stage' : 'stages'}</span>
+                </span>
+                <b>{r.total.toLocaleString('es-MX')}</b>
+                <ChevronDown className={`h-4 w-4 shrink-0 text-ivory/60 transition-transform ${on ? 'rotate-180' : ''}`} />
+              </button>
+              {on && <div className="px-3 pb-3"><Breakdown row={r} es={es} /></div>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** Cómo baja el handicap de liga, etapa por etapa. */
+export function HandicapChart({ initial, total, current, es }: { initial: number; total: number; current: number; es: boolean }) {
+  if (total < 2) return null;
+  const vals = Array.from({ length: total }, (_, i) => leagueHandicap(initial, i + 1));
+  const last = vals[total - 1];
+  const x = (i: number) => 20 + (i * 280) / (total - 1);
+  const y = (v: number) => (initial === last ? 50 : 28 + ((initial - v) / (initial - last)) * 42);
+  const now = Math.min(Math.max(current, 1), total) - 1;
+  const word = es ? 'Etapa' : 'Stage';
+  const label = (i: number) => (
+    <text key={i} x={x(i)} y={y(vals[i]) - 10} textAnchor={i === 0 ? 'start' : i === total - 1 ? 'end' : 'middle'} fontSize="13" fontWeight="600" fill="#F7F4EC">{vals[i].toFixed(1)}</text>
+  );
+  return (
+    <svg viewBox="0 0 320 100" className="w-full" role="img" aria-label={es
+      ? `Handicap de liga: ${vals[0].toFixed(1)} en la etapa 1, ${vals[now].toFixed(1)} en la etapa ${now + 1} y ${last.toFixed(1)} en la etapa ${total}`
+      : `League handicap: ${vals[0].toFixed(1)} at stage 1, ${vals[now].toFixed(1)} at stage ${now + 1} and ${last.toFixed(1)} at stage ${total}`}>
+      <polyline points={vals.map((v, i) => `${x(i)},${y(v)}`).join(' ')} fill="none" stroke="#F0C040" strokeWidth="2" />
+      {vals.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={i === now ? 6 : 3} fill={i === now ? '#F7F4EC' : '#F0C040'} stroke="#F0C040" strokeWidth="2" />)}
+      {[...new Set([0, ...(now > 1 && now < total - 2 ? [now] : []), total - 1])].map(label)}
+      <text x="20" y="96" fontSize="12" fill="#F7F4EC" fillOpacity="0.8">{word} 1</text>
+      <text x="300" y="96" textAnchor="end" fontSize="12" fill="#F7F4EC" fillOpacity="0.8">{word} {total}</text>
+    </svg>
   );
 }
 

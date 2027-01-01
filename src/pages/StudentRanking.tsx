@@ -13,7 +13,7 @@ import {
   type LeagueRound,
 } from '@/lib/ranking';
 import { CardPhoto, HolesInput, holesToText, parseHoles } from '@/components/LeagueCard';
-import { SeasonTable, StageTable } from '@/components/LeagueTables';
+import { HandicapChart, SeasonTable, StageTable } from '@/components/LeagueTables';
 import { Button } from '@/components/ui/button';
 import { ApexMark } from '@/components/ApexBrand';
 import { LanguageToggle } from '@/components/LanguageToggle';
@@ -69,6 +69,10 @@ export default function StudentRanking() {
   const myRow = shown ? stages.get(shown.id)?.find((r) => r.student_id === pid) : undefined;
   const myHoles = shown ? entryOf(shown.id)?.holes : null;
   const fund = rounds.reduce((a, r) => a + (board.find((b) => b.round_id === r.id)?.fee_paid_count ?? 0), 0) * LEAGUE_FEE.fund;
+
+  // Handicap inicial de la temporada: es el mismo en todas sus etapas.
+  const initialHcp = entries.find((e) => e.student_id === pid && e.assigned_handicap != null)?.assigned_handicap ?? null;
+  const hcpStage = upcoming ? stageNo(upcoming.id) : rounds.length;
 
   const refresh = () => qc.invalidateQueries({ queryKey: RANKING_QUERY_KEY });
   const attend = async (yes: boolean) => {
@@ -198,18 +202,6 @@ export default function StudentRanking() {
               <p className="text-sm text-ivory/70">{L('Fondo anual para premios', 'Annual prize fund')}: <b className="text-ivory">${fund.toLocaleString('es-MX')}</b></p>
             </section>
 
-            <section className={box}>
-              <h2 className={h2}>{L('Calendario', 'Calendar')}</h2>
-              <ul className="text-sm">
-                {rounds.map((r) => (
-                  <li key={r.id} className="flex justify-between gap-3 py-2.5 border-b border-white/10 last:border-0">
-                    <span className="text-ivory">{r.name}</span>
-                    <span className="text-right text-ivory/80">{day(r.round_date)}{!r.date_confirmed && ` · ${L('tentativa', 'tentative')}`}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-
             {shown && (
               <section className={box}>
                 <h2 className={h2}>{L('Resultados por etapa', 'Results by stage')}</h2>
@@ -234,6 +226,26 @@ export default function StudentRanking() {
                 )}
               </section>
             )}
+
+            {initialHcp != null && rounds.length > 1 && (
+              <section className={box}>
+                <h2 className={h2}>{L('Handicap de liga', 'League handicap')}{player && !player.is_self && player.full_name ? `: ${player.full_name}` : ''}</h2>
+                <HandicapChart initial={Number(initialHcp)} total={rounds.length} current={hcpStage} es={es} />
+                <p className="text-sm text-ivory/80">{L('Baja 2% cada etapa. El punto grande es tu etapa actual.', 'It drops 2% each stage. The large dot is your current stage.')}</p>
+              </section>
+            )}
+
+            <section className={box}>
+              <h2 className={h2}>{L('Calendario', 'Calendar')}</h2>
+              <ul className="text-sm">
+                {rounds.map((r) => (
+                  <li key={r.id} className="flex justify-between gap-3 py-2.5 border-b border-white/10 last:border-0">
+                    <span className="text-ivory">{r.name}</span>
+                    <span className="text-right text-ivory/80">{day(r.round_date)}{!r.date_confirmed && ` · ${L('tentativa', 'tentative')}`}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
 
             <details className={`${box} text-sm text-ivory/80`}>
               <summary className="cursor-pointer text-ivory font-semibold">{L('Cómo se ganan los puntos', 'How points work')}</summary>
