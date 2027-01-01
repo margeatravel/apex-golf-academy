@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { getEffectivePlan, useAuth } from '@/contexts/AuthContext';
 import { useStudentPreview } from '@/contexts/StudentPreviewContext';
+import { leagueDemoData, useLeagueDemo } from '@/lib/leagueDemo';
 import type { BoardRow, LeagueRound, LeagueSeason } from '@/lib/ranking';
 
 export const RANKING_QUERY_KEY = ['ranking'];
@@ -35,6 +36,8 @@ export interface RankingData {
   players: LeaguePlayer[];
   /** El Coach está viendo la página del alumno: se mira, no se guarda nada. */
   viewOnly: boolean;
+  /** Datos de prueba: solo los ve el Coach y no se guarda nada. */
+  demo?: boolean;
 }
 
 async function rows<T>(q: PromiseLike<{ data: unknown; error: unknown }>): Promise<T[]> {
@@ -66,11 +69,13 @@ export function useRankingData(asStudent = false) {
   const { user, role, effectivePlan } = useAuth();
   const { isStudentPreview } = useStudentPreview();
   const viewOnly = asStudent && (isStudentPreview || role === 'admin');
+  const demo = useLeagueDemo() && role === 'admin';
   return useQuery<RankingData>({
-    queryKey: [...RANKING_QUERY_KEY, user?.id, viewOnly, viewOnly ? effectivePlan : null],
+    queryKey: [...RANKING_QUERY_KEY, user?.id, viewOnly, viewOnly ? effectivePlan : null, demo],
     enabled: !!user,
     staleTime: 30_000,
     queryFn: async () => {
+      if (demo) return { ...leagueDemoData(!asStudent), viewOnly, demo: true };
       const [season] = await rows<LeagueSeason>(
         db.from('tournament_seasons').select('*').order('created_at', { ascending: false }).limit(1),
       );

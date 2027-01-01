@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { enUS, es as esLocale } from 'date-fns/locale';
-import { ChevronDown, Eye, Loader2, Plus, Shuffle, Trash2 } from 'lucide-react';
+import { ChevronDown, Eye, FlaskConical, Loader2, Plus, Shuffle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { setLeagueDemo } from '@/lib/leagueDemo';
 import { useRankingData, RANKING_QUERY_KEY, type LeagueEntry } from '@/hooks/useRankingData';
 import {
   LEAGUE_FEE, STAGE_PRIZE_PER_PLAYER, cancunDate, computeSeason, computeStages, leagueHandicap, nextRound,
@@ -54,6 +55,8 @@ async function renumber(seasonId: string): Promise<{ error: any }> {
   return db.from('tournament_seasons').update({ total_stages: Math.min(24, data.length) }).eq('id', seasonId);
 }
 const thenRenumber = async (q: PromiseLike<{ error: any }>, seasonId: string) => {
+  // Datos de prueba (ids que no son uuid): no se manda nada a la base de datos.
+  if (!/^[0-9a-f]{8}-/.test(seasonId)) return { error: null };
   const { error } = await q;
   return error ? { error } : renumber(seasonId);
 };
@@ -84,6 +87,10 @@ export default function AdminRanking() {
   const open = openId === undefined ? nextRound(rounds)?.id ?? rounds[rounds.length - 1]?.id ?? null : openId;
 
   const act = async (q: PromiseLike<{ error: any }>, ok: string): Promise<boolean> => {
+    if (data?.demo) {
+      toast.info(L('Datos de prueba: aquí no se guarda nada.', 'Test data: nothing is saved here.'));
+      return false;
+    }
     setBusy(true);
     const { error } = await q;
     setBusy(false);
@@ -130,6 +137,12 @@ export default function AdminRanking() {
           </div>
         ) : (
           <>
+            {data?.demo && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gold-accent bg-gold-accent/15 px-4 py-3">
+                <p className="min-w-0 flex-1 basis-48 text-sm text-ivory"><b>{L('Datos de prueba.', 'Test data.')}</b> {L('Solo tú los ves y nada se guarda.', 'Only you see them and nothing is saved.')}</p>
+                <Button size="sm" className={gold} onClick={() => setLeagueDemo(false)}>{L('Quitar', 'Remove')}</Button>
+              </div>
+            )}
             {season && (
               <section className="grid grid-cols-3 gap-2 text-center">
                 <Stat a={L('Etapas', 'Stages')} b={String(rounds.length)} />
@@ -155,6 +168,11 @@ export default function AdminRanking() {
             {season && (
               <Button variant="outline" className="w-full" onClick={() => { setPreviewTier('scratch'); navigate('/ranking'); }}>
                 <Eye className="h-4 w-4" />{L('Ver como alumno', 'View as student')}
+              </Button>
+            )}
+            {!data?.demo && (
+              <Button variant="outline" className="w-full" onClick={() => { setOpenId(undefined); setLeagueDemo(true); }}>
+                <FlaskConical className="h-4 w-4" />{L('Ver con datos de prueba', 'View with test data')}
               </Button>
             )}
 

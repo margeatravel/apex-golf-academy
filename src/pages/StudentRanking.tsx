@@ -7,6 +7,7 @@ import { ArrowLeft, Calendar, Camera, Loader2, Trophy, Users } from 'lucide-reac
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { setLeagueDemo } from '@/lib/leagueDemo';
 import { useRankingData, RANKING_QUERY_KEY } from '@/hooks/useRankingData';
 import {
   LEAGUE_FEE, cancunDate, computeSeason, computeStages, leagueHandicap, nextRound, nineHoleStrokes, sortRounds,
@@ -120,6 +121,12 @@ export default function StudentRanking() {
           </div>
         ) : (
           <>
+            {data?.demo && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gold-accent bg-gold-accent/15 px-4 py-3">
+                <p className="min-w-0 flex-1 basis-48 text-sm text-ivory"><b>{L('Datos de prueba.', 'Test data.')}</b> {L('Solo tú los ves y nada se guarda.', 'Only you see them and nothing is saved.')}</p>
+                <Button size="sm" className={gold} onClick={() => setLeagueDemo(false)}>{L('Quitar', 'Remove')}</Button>
+              </div>
+            )}
             {players.length > 1 && (
               <div className="flex flex-wrap gap-2" role="group" aria-label={L('Jugador', 'Player')}>
                 {players.map((p) => (
