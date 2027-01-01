@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { enUS, es as esLocale } from 'date-fns/locale';
-import { ChevronDown, Eye, FlaskConical, Loader2, Plus, Shuffle, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Eye, FlaskConical, Loader2, Plus, Shuffle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -15,7 +15,7 @@ import {
   nineHoleStrokes, sortRounds, tentativeFridays, type LeagueRound,
 } from '@/lib/ranking';
 import { CardPhoto, HolesInput, holesToText, parseHoles } from '@/components/LeagueCard';
-import { SeasonTable, StageTable } from '@/components/LeagueTables';
+import { LeagueTabs, SeasonTable, StageTable } from '@/components/LeagueTables';
 import { InternalHeader } from '@/components/InternalHeader';
 import { SocialFooter } from '@/components/SocialFooter';
 import { SearchableStudentSelect, useStudentsList } from '@/components/SearchableStudentSelect';
@@ -73,6 +73,7 @@ export default function AdminRanking() {
   const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [openId, setOpenId] = useState<string | null | undefined>(undefined);
+  const [tab, setTab] = useState<'stage' | 'ranking' | 'more'>('stage');
   const [seasonForm, setSeasonForm] = useState({ name: 'Margea Junior Golf League', year: String(new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0)), stages: '11' });
   const [newRound, setNewRound] = useState({ date: '', tee: '3:30 o 4:00 pm', par: '36' });
 
@@ -84,7 +85,18 @@ export default function AdminRanking() {
   const stages = useMemo(() => computeStages(rounds, data?.board ?? []), [rounds, data?.board]);
   const ranking = useMemo(() => computeSeason(stages, closed), [stages, closed]);
   const paidTotal = entries.filter((e) => e.fee_paid).length;
-  const open = openId === undefined ? nextRound(rounds)?.id ?? rounds[rounds.length - 1]?.id ?? null : openId;
+  // La etapa que toca: con tarjetas por aprobar, luego la ya jugada a la que le faltan scores, luego la próxima.
+  const today = cancunDate();
+  const of = (id: string) => entries.filter((e) => e.round_id === id);
+  const unfinished = [...rounds].reverse().find((r) => r.round_date <= today && of(r.id).length > 0 && (stages.get(r.id) ?? []).length < of(r.id).length);
+  const open = openId ?? pending[0]?.round_id ?? unfinished?.id ?? nextRound(rounds)?.id ?? rounds[rounds.length - 1]?.id ?? null;
+  const sel = rounds.find((r) => r.id === open) ?? null;
+  const selEntries = sel ? of(sel.id) : [];
+  const selResults = sel ? stages.get(sel.id) ?? [] : [];
+  const selReview = selEntries.filter((e) => e.card_status === 'submitted').length;
+  const selDone = selEntries.length > 0 && selResults.length === selEntries.length;
+  const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const shortDay = (d: string) => format(new Date(`${d}T12:00:00`), es ? "EEE d 'de' MMM" : 'EEE, MMM d', { locale: es ? esLocale : enUS });
 
   const act = async (q: PromiseLike<{ error: any }>, ok: string): Promise<boolean> => {
     if (data?.demo) {
@@ -144,6 +156,10 @@ export default function AdminRanking() {
               </div>
             )}
             {season && (
+              <LeagueTabs<'stage' | 'ranking' | 'more'> label={L('Secciones', 'Sections')} value={tab} onChange={setTab}
+                tabs={[{ id: 'stage', label: L('Etapa', 'Stage'), badge: pending.length }, { id: 'ranking', label: 'Ranking' }, { id: 'more', label: L('Más', 'More') }]} />
+            )}
+            {season && tab === 'ranking' && (
               <section className="grid grid-cols-3 gap-2 text-center">
                 <Stat a={L('Etapas', 'Stages')} b={String(rounds.length)} />
                 <Stat a={L('Jugadores', 'Players')} b={String(new Set(entries.map((e) => e.student_id)).size)} />
@@ -151,32 +167,18 @@ export default function AdminRanking() {
               </section>
             )}
 
-            {pending.length > 0 && (
-              <section className={box}>
-                <h2 className="text-ivory font-semibold">{L('Tarjetas por revisar', 'Cards to review')}</h2>
-                <ul className="text-sm">
-                  {pending.map((e) => (
-                    <li key={e.id} className="flex items-center justify-between gap-3 border-b border-white/10 py-2 last:border-0">
-                      <span className="min-w-0 text-ivory">{e.player_name}<span className="block text-xs text-ivory/70">{rounds.find((r) => r.id === e.round_id)?.name}{e.gross != null ? ` · Score ${e.gross}` : ''}</span></span>
-                      <Button size="sm" className={gold} onClick={() => { setOpenId(e.round_id); setTimeout(() => document.getElementById(`stage-${e.round_id}`)?.scrollIntoView({ behavior: 'smooth' }), 50); }}>{L('Revisar', 'Review')}</Button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {season && (
+            {season && tab === 'more' && (
               <Button variant="outline" className="w-full" onClick={() => { setPreviewTier('scratch'); navigate('/ranking'); }}>
                 <Eye className="h-4 w-4" />{L('Ver como alumno', 'View as student')}
               </Button>
             )}
-            {!data?.demo && (
+            {!data?.demo && (!season || tab === 'more') && (
               <Button variant="outline" className="w-full" onClick={() => { setOpenId(undefined); setLeagueDemo(true); }}>
                 <FlaskConical className="h-4 w-4" />{L('Ver con datos de prueba', 'View with test data')}
               </Button>
             )}
 
-            {(!season || closed) && (
+            {(!season || (closed && tab === 'more')) && (
               <section className={box}>
                 <h2 className="text-ivory font-semibold">{L('Crear temporada', 'Create season')}</h2>
                 <Field id="s-name" label={L('Nombre', 'Name')}><Input id="s-name" className={field} value={seasonForm.name} onChange={(e) => setSeasonForm({ ...seasonForm, name: e.target.value })} /></Field>
@@ -188,7 +190,7 @@ export default function AdminRanking() {
               </section>
             )}
 
-            {season && !closed && rounds.length < 24 && (
+            {season && tab === 'more' && !closed && rounds.length < 24 && (
               <details className="rounded-lg league-glass p-4">
                 <summary className="cursor-pointer text-ivory font-semibold">{L('Agregar otra etapa', 'Add another stage')}</summary>
                 <div className="space-y-3 pt-3">
@@ -202,26 +204,60 @@ export default function AdminRanking() {
               </details>
             )}
 
-            {season && rounds.some((r) => !r.date_confirmed) && (
+            {season && tab === 'stage' && rounds.some((r) => !r.date_confirmed) && (
               <p className="rounded-lg league-glass px-4 py-3 text-sm text-ivory/80">{L('Las fechas tentativas ya las ven los alumnos. Abre cada etapa y confirma su fecha para que se puedan inscribir.', 'Students already see the tentative dates. Open each stage and confirm its date so they can sign up.')}</p>
             )}
 
-            {season && rounds.map((round, i) => (
-              <Stage
-                key={round.id} round={round} stageNo={i + 1} es={es} busy={busy} act={act} setAsk={setAsk}
-                entries={entries.filter((e) => e.round_id === round.id)} all={entries}
-                results={stages.get(round.id) ?? []} siblings={rounds} playedAfter={playedAfter} seasonId={season.id} closed={closed}
-                open={open === round.id} toggle={() => setOpenId(open === round.id ? null : round.id)}
-              />
-            ))}
+            {season && tab === 'stage' && sel && (
+              <>
+                <section className={box}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="font-heading text-xl font-bold text-ivory">{sel.name}</h2>
+                      <p className="text-sm text-ivory/80">{shortDay(sel.round_date)}{sel.tee_time ? ` · ${sel.tee_time}` : ''}</p>
+                    </div>
+                    <label className="shrink-0 text-sm text-ivory/80">
+                      <span className="sr-only">{L('Cambiar de etapa', 'Switch stage')}</span>
+                      <select value={sel.id} onChange={(e) => setOpenId(e.target.value)} className="min-h-[40px] rounded-lg border border-white/20 bg-black/30 px-2 text-sm text-ivory">
+                        {rounds.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  <ol>
+                    <Step n={1} done={selEntries.length > 0} title={L('Jugadores', 'Players')} onClick={() => go(`players-${sel.id}`)}
+                      sub={selEntries.length ? `${selEntries.length} ${L('confirmados', 'confirmed')}` : L('Nadie ha confirmado todavía', 'No one has confirmed yet')} />
+                    <Step n={2} done={selDone} title={L('Tarjetas', 'Cards')} onClick={() => go(selReview ? `review-${sel.id}` : `players-${sel.id}`)}
+                      sub={selReview ? `${selReview} ${L('por aprobar', 'to approve')}` : selDone ? L('Todas aprobadas', 'All approved') : sel.round_date > today ? L('Llegan después de la etapa', 'They come in after the stage') : `${L('Faltan', 'Missing')} ${selEntries.length - selResults.length}`} />
+                    <Step n={3} done={selDone} title={L('Resultados', 'Results')} onClick={() => go(`results-${sel.id}`)}
+                      sub={selResults.length ? (selDone ? L('Listos y publicados', 'Ready and published') : L('Parciales, faltan tarjetas', 'Partial, cards missing')) : L('Salen al aprobar las tarjetas', 'They show once cards are approved')} />
+                  </ol>
+                  {selReview > 0 ? (
+                    <Button className={`w-full min-h-[48px] text-base league-glow ${gold}`} onClick={() => go(`review-${sel.id}`)}>{L('Aprobar tarjetas', 'Approve cards')} ({selReview})</Button>
+                  ) : selEntries.length === 0 && !closed ? (
+                    <Button className={`w-full min-h-[48px] text-base ${gold}`} onClick={() => go(`players-${sel.id}`)}>{L('Agregar jugadores', 'Add players')}</Button>
+                  ) : selDone ? (
+                    <Button className={`w-full min-h-[48px] text-base ${gold}`} onClick={() => go(`results-${sel.id}`)}>{L('Ver resultados', 'View results')}</Button>
+                  ) : sel.round_date <= today && !closed ? (
+                    <Button className={`w-full min-h-[48px] text-base ${gold}`} onClick={() => go(`players-${sel.id}`)}>{L('Capturar scores', 'Enter scores')}</Button>
+                  ) : (
+                    <p className="text-center text-sm text-ivory/80">{L('Todo listo por ahora.', 'All set for now.')}</p>
+                  )}
+                </section>
+                <Stage
+                  key={sel.id} solo round={sel} stageNo={rounds.indexOf(sel) + 1} es={es} busy={busy} act={act} setAsk={setAsk}
+                  entries={selEntries} all={entries} results={selResults} siblings={rounds} playedAfter={playedAfter} seasonId={season.id} closed={closed}
+                  open toggle={() => undefined}
+                />
+              </>
+            )}
 
-            {season && (
+            {season && tab === 'ranking' && (
               <section className={box}>
                 <h2 className="text-ivory font-semibold">{L('Ranking anual', 'Annual ranking')}</h2>
                 {ranking.length > 0 ? <SeasonTable rows={ranking} es={es} /> : <p className="text-sm text-ivory/80">{L('Se llena solo cuando apruebes las tarjetas de la primera etapa.', 'It fills in once you approve the first stage’s cards.')}</p>}
               </section>
             )}
-            {season && rounds.length > 0 && (
+            {season && tab === 'more' && rounds.length > 0 && (
               <Button variant="outline" className="w-full" disabled={busy} onClick={() => closed
                 ? void act(db.from('tournament_seasons').update({ status: 'active' }).eq('id', season.id), L('Temporada abierta', 'Season reopened'))
                 : setAsk({
@@ -259,14 +295,23 @@ const Stat = ({ a, b }: { a: string; b: string }) => (
     <p className="text-lg font-semibold text-ivory">{b}</p>
   </div>
 );
+const Step = ({ n, done, title, sub, onClick }: { n: number; done: boolean; title: string; sub: string; onClick: () => void }) => (
+  <li className="border-b border-white/10 last:border-0">
+    <button type="button" onClick={onClick} className="flex min-h-[52px] w-full items-center gap-3 py-2 text-left">
+      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold ${done ? 'bg-gold-accent' : 'bg-white/15 text-ivory'}`} style={done ? { color: '#1a1405' } : undefined}>{done ? <Check className="h-4 w-4" /> : n}</span>
+      <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-ivory">{title}</span><span className="block text-xs text-ivory/70">{sub}</span></span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-ivory/50" />
+    </button>
+  </li>
+);
 const Field = ({ id, label, children }: { id?: string; label: string; children: React.ReactNode }) => (
   <div className="space-y-1.5"><Label htmlFor={id} className="text-ivory/80 text-sm">{label}</Label>{children}</div>
 );
 
-function Stage({ round, stageNo, entries, all, results, siblings, playedAfter, seasonId, closed, es, busy, act, setAsk, open, toggle }: {
+function Stage({ round, stageNo, entries, all, results, siblings, playedAfter, seasonId, closed, es, busy, act, setAsk, open, toggle, solo }: {
   round: LeagueRound; stageNo: number; entries: LeagueEntry[]; all: LeagueEntry[]; results: ReturnType<typeof computeStages> extends Map<string, infer R> ? R : never;
   siblings: LeagueRound[]; playedAfter: (date: string) => boolean; seasonId: string; closed: boolean; es: boolean; busy: boolean;
-  act: (q: PromiseLike<{ error: any }>, ok: string) => Promise<boolean>; setAsk: (a: Ask) => void; open: boolean; toggle: () => void;
+  act: (q: PromiseLike<{ error: any }>, ok: string) => Promise<boolean>; setAsk: (a: Ask) => void; open: boolean; toggle: () => void; solo?: boolean;
 }) {
   const L = (a: string, b: string) => (es ? a : b);
   const { data: students = [] } = useStudentsList();
@@ -293,23 +338,32 @@ function Stage({ round, stageNo, entries, all, results, siblings, playedAfter, s
 
   return (
     <section id={`stage-${round.id}`} className="rounded-lg league-glass scroll-mt-20">
-      <button type="button" aria-expanded={open} onClick={toggle} className="w-full flex items-center gap-3 px-4 py-3 text-left">
+      {!solo && (<button type="button" aria-expanded={open} onClick={toggle} className="w-full flex items-center gap-3 px-4 py-3 text-left">
         <span className="flex-1 min-w-0">
           <span className="block text-ivory font-semibold">{round.name} · {date}</span>
           <span className="block text-ivory/70 text-sm">{round.date_confirmed ? '' : `${L('Fecha tentativa', 'Tentative date')} · `}{entries.length} {L('confirmados', 'confirmed')}</span>
         </span>
         {review.length > 0 && <span className="rounded-full bg-gold-accent text-black text-xs font-semibold px-2.5 py-1">{review.length} {L('por revisar', 'to review')}</span>}
         <ChevronDown className={`h-5 w-5 text-ivory/60 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
+      </button>)}
 
       {open && (
-        <div className="border-t border-white/10 p-4 space-y-5">
-          {!closed && results.length === 0 && <StageDate key={round.name + round.round_date + round.date_confirmed} round={round} siblings={siblings} playedAfter={playedAfter} es={es} busy={busy} act={act} />}
-          {review.map((e) => (
-            <CardReview key={e.id} entry={e} es={es} busy={busy} act={act} />
-          ))}
+        <div className={`${solo ? '' : 'border-t border-white/10 '}p-4 space-y-5`}>
+          {!closed && results.length === 0 && (solo ? (
+            <details open={!round.date_confirmed} className="rounded-lg border border-white/10 px-3 py-2">
+              <summary className="cursor-pointer text-sm text-ivory/80">{L('Cambiar fecha, horario o par', 'Change date, tee times or par')}</summary>
+              <div className="pt-3"><StageDate key={round.name + round.round_date + round.date_confirmed} round={round} siblings={siblings} playedAfter={playedAfter} es={es} busy={busy} act={act} /></div>
+            </details>
+          ) : <StageDate key={round.name + round.round_date + round.date_confirmed} round={round} siblings={siblings} playedAfter={playedAfter} es={es} busy={busy} act={act} />)}
+          {review.length > 0 && (
+            <div id={`review-${round.id}`} className="space-y-5 scroll-mt-24">
+              {review.map((e) => (
+                <CardReview key={e.id} entry={e} es={es} busy={busy} act={act} />
+              ))}
+            </div>
+          )}
 
-          <div className="space-y-2">
+          <div id={`players-${round.id}`} className="space-y-2 scroll-mt-24">
             <h3 className="text-ivory font-semibold text-sm">{L('Jugadores', 'Players')}</h3>
             {entries.length === 0 && <p className="text-sm text-ivory/70">{L('Nadie ha confirmado todavía.', 'No one has confirmed yet.')}</p>}
             {entries.map((e) => (
@@ -384,7 +438,7 @@ function Stage({ round, stageNo, entries, all, results, siblings, playedAfter, s
           )}
 
           {results.length > 0 && (
-            <div className="space-y-2">
+            <div id={`results-${round.id}`} className="space-y-2 scroll-mt-24">
               <h3 className="text-ivory font-semibold text-sm">{L('Resultados', 'Results')}{results.length < entries.length ? ` · ${L('faltan', 'missing')} ${entries.length - results.length}` : ''}</h3>
               <StageTable rows={results} es={es} paid={paid} />
             </div>

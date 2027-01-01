@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { enUS, es as esLocale } from 'date-fns/locale';
-import { ArrowLeft, Calendar, Camera, Loader2, Trophy, Users } from 'lucide-react';
+import { ArrowLeft, Calendar, Camera, Check, Flame, Loader2, Target, TrendingUp, Trophy, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -14,7 +14,7 @@ import {
   type LeagueRound,
 } from '@/lib/ranking';
 import { CardPhoto, HolesInput, holesToText, parseHoles } from '@/components/LeagueCard';
-import { HandicapChart, SeasonTable, StageTable } from '@/components/LeagueTables';
+import { HandicapChart, LeagueTabs, SeasonTable, StageTable } from '@/components/LeagueTables';
 import { Button } from '@/components/ui/button';
 import { ApexMark } from '@/components/ApexBrand';
 import { LanguageToggle } from '@/components/LanguageToggle';
@@ -34,6 +34,7 @@ export default function StudentRanking() {
   const [picked, setPicked] = useState<string | null>(null);
   const [stagePick, setStagePick] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'ranking' | 'stage' | 'calendar'>('ranking');
 
   const season = data?.season ?? null;
   const rounds = useMemo(() => sortRounds(data?.rounds ?? []), [data?.rounds]);
@@ -74,6 +75,24 @@ export default function StudentRanking() {
   // Handicap inicial de la temporada: es el mismo en todas sus etapas.
   const initialHcp = entries.find((e) => e.student_id === pid && e.assigned_handicap != null)?.assigned_handicap ?? null;
   const hcpStage = upcoming ? stageNo(upcoming.id) : rounds.length;
+
+  // Lo que se ve primero: su lugar, sus puntos y sus medallas.
+  const me = ranking.find((r) => r.student_id === pid) ?? null;
+  const myRows = withResults.map((r) => stages.get(r.id)?.find((x) => x.student_id === pid) ?? null);
+  const lastRow = [...myRows].reverse().find(Boolean) ?? null;
+  let streak = 0;
+  for (let i = myRows.length - 1; i >= 0 && myRows[i]; i--) streak++;
+  const medals = [
+    streak >= 2 && { icon: Flame, text: L(`${streak} etapas seguidas`, `${streak} stages in a row`) },
+    lastRow?.place === 1 && { icon: Trophy, text: L('Ganó la etapa', 'Won the stage') },
+    !!lastRow?.improvePoints && { icon: TrendingUp, text: L('Mejoró', 'Improved') },
+    !!lastRow?.hcpPoints && { icon: Target, text: L('Pegó su handicap', 'Played to handicap') },
+  ].filter(Boolean) as { icon: typeof Flame; text: string }[];
+  const points = useCountUp(me?.total ?? 0);
+  const firstName = (player?.full_name ?? me?.player_name ?? '').trim().split(/\s+/)[0];
+  const canSendCard = !!cardRound && !!cardEntry && cardEntry.assigned_handicap != null && ['none', 'returned'].includes(cardEntry.card_status);
+  const shortDay = (d: string) => format(new Date(`${d}T12:00:00`), es ? "EEE d 'de' MMM" : 'EEE, MMM d', { locale: es ? esLocale : enUS });
+  const goCard = () => { setTab('stage'); setTimeout(() => document.getElementById('league-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); };
 
   const refresh = () => qc.invalidateQueries({ queryKey: RANKING_QUERY_KEY });
   const attend = async (yes: boolean) => {
@@ -140,6 +159,70 @@ export default function StudentRanking() {
               </div>
             )}
 
+            <section className="relative overflow-hidden rounded-2xl league-glass px-4 py-5 text-center">
+              {me && me.position <= 3 && CONFETTI.map((c, i) => (
+                <span key={`${pid}-${i}`} aria-hidden="true" className="league-confetti" style={{ left: `${6 + i * 7.4}%`, background: c, animationDelay: `${0.5 + (i % 5) * 0.12}s` }} />
+              ))}
+              {me ? (
+                <>
+                  <div className="text-sm text-ivory/80">{firstName ? `${firstName}, ` : ''}{player?.is_self === false ? L('va en', 'is in') : firstName ? L('vas en', 'you are in') : L('Vas en', 'You are in')}</div>
+                  <div key={`${pid}-${me.position}`} className="league-pop font-heading text-7xl font-bold leading-none text-gold-accent">{me.position}{es ? 'º' : ''}</div>
+                  <div className="mt-1 text-xl font-semibold text-ivory">{points.toLocaleString('es-MX')} {L('puntos', 'points')}</div>
+                  {medals.length > 0 && (
+                    <ul className="mt-3 flex flex-wrap justify-center gap-1.5">
+                      {medals.map((m, i) => (
+                        <li key={m.text} className="league-pop inline-flex items-center gap-1 rounded-full bg-gold-accent px-2.5 py-1 text-xs font-semibold" style={{ color: '#1a1405', animationDelay: `${0.7 + i * 0.15}s` }}>
+                          <m.icon className="h-3.5 w-3.5" aria-hidden="true" />{m.text}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Trophy className="league-pop mx-auto h-12 w-12 text-gold-accent" aria-hidden="true" />
+                  <div className="mt-2 font-heading text-2xl font-bold text-ivory">{withResults.length ? L('Juega tu primera etapa', 'Play your first stage') : L('La liga está por arrancar', 'The league is about to start')}</div>
+                  <div className="mt-1 text-sm text-ivory/80">{upcoming ? `${upcoming.name} · ${day(upcoming.round_date)}` : L('Tus puntos van a salir aquí.', 'Your points will show here.')}</div>
+                </>
+              )}
+            </section>
+
+            {canSendCard && cardRound ? (
+              <Button className={`w-full min-h-[52px] text-base league-glow ${gold}`} onClick={goCard}><Camera className="h-5 w-5" />{L('Subir mi tarjeta', 'Upload my scorecard')} · {cardRound.name}</Button>
+            ) : upcoming && entry ? (
+              <div className="flex min-h-[52px] items-center justify-center gap-2 rounded-lg border border-gold-accent/60 px-3 text-sm font-semibold text-ivory"><Check className="h-5 w-5 text-gold-accent" aria-hidden="true" />{L('Ya estás en la', 'You are in')} {upcoming.name} · {shortDay(upcoming.round_date)}</div>
+            ) : upcoming && player?.can_join && upcoming.date_confirmed ? (
+              <Button className={`w-full min-h-[52px] text-base league-glow ${gold}`} disabled={busy} onClick={() => attend(true)}>{L('Voy a la', 'I’m in for')} {upcoming.name} · {shortDay(upcoming.round_date)}</Button>
+            ) : upcoming && player && !player.can_join ? (
+              <Button className={`w-full min-h-[52px] text-base ${gold}`} onClick={() => navigate('/plans')}>{L('Ver planes para jugar la liga', 'View plans to play the league')}</Button>
+            ) : null}
+
+            <LeagueTabs<'ranking' | 'stage' | 'calendar'> label={L('Secciones', 'Sections')} value={tab} onChange={setTab}
+              tabs={[{ id: 'ranking', label: 'Ranking' }, { id: 'stage', label: L('Mi etapa', 'My stage') }, { id: 'calendar', label: L('Calendario', 'Calendar') }]} />
+
+            {tab === 'ranking' && (
+              <>
+            <section className={box}>
+              <h2 className={h2}>{L('Ranking anual', 'Annual ranking')}</h2>
+              {ranking.length ? <SeasonTable rows={ranking} mine={mineIds} es={es} /> : <p className="text-sm text-ivory/70">{L('Aún no hay resultados.', 'No results yet.')}</p>}
+              <p className="text-sm text-ivory/70">{L('Fondo anual para premios', 'Annual prize fund')}: <b className="text-ivory">${fund.toLocaleString('es-MX')}</b></p>
+            </section>
+
+            <details className={`${box} text-sm text-ivory/80`}>
+              <summary className="cursor-pointer text-ivory font-semibold">{L('Cómo se ganan los puntos', 'How points work')}</summary>
+              <ul className="list-disc pl-5 pt-2 space-y-1.5">
+                <li>{L('Tu lugar con score neto: 100, 80, 65, 55, 45, 40 y después 5 menos por lugar.', 'Your net-score place: 100, 80, 65, 55, 45, 40, then 5 fewer per place.')}</li>
+                <li>{L('Lugar de tu pareja: 60, 45, 35, 25, 15 y después 10.', 'Your pair’s place: 60, 45, 35, 25, 15, then 10.')}</li>
+                <li>{L('Mejora: 2 puntos por cada 1% contra tu etapa pasada.', 'Improvement: 2 points per 1% better than your last stage.')}</li>
+                <li>{L('Neto igual al par: 10 puntos, y 5 más por cada golpe debajo.', 'Net equal to par: 10 points, plus 5 for each stroke under.')}</li>
+                <li>{L('Al final del año: 100 puntos a quien más etapas jugó.', 'At year end: 100 points for whoever played the most stages.')}</li>
+                <li>{L('Tu handicap de liga baja 2% cada etapa y en 9 hoyos se usa la mitad.', 'Your league handicap drops 2% each stage; half of it applies over 9 holes.')}</li>
+              </ul>
+            </details>
+              </>
+            )}
+            {tab === 'stage' && (
+              <>
             {upcoming && (
               <section className={box}>
                 <h2 className={h2}>{L('Próxima etapa', 'Next stage')}: {upcoming.name}</h2>
@@ -189,7 +272,7 @@ export default function StudentRanking() {
             )}
 
             {cardRound && cardEntry && cardEntry.card_status !== 'approved' && (
-              <section className={box}>
+              <section id="league-card" className={`${box} scroll-mt-24`}>
                 <h2 className={h2}>{L('Tu tarjeta', 'Your scorecard')}: {cardRound.name}</h2>
                 {cardEntry.assigned_handicap == null ? (
                   <p className="text-sm text-ivory/80">{L('Podrás subirla cuando tu Coach te asigne tu handicap de liga.', 'You can upload it once your Coach assigns your league handicap.')}</p>
@@ -202,12 +285,6 @@ export default function StudentRanking() {
                 )}
               </section>
             )}
-
-            <section className={box}>
-              <h2 className={h2}>{L('Ranking anual', 'Annual ranking')}</h2>
-              {ranking.length ? <SeasonTable rows={ranking} mine={mineIds} es={es} /> : <p className="text-sm text-ivory/70">{L('Aún no hay resultados.', 'No results yet.')}</p>}
-              <p className="text-sm text-ivory/70">{L('Fondo anual para premios', 'Annual prize fund')}: <b className="text-ivory">${fund.toLocaleString('es-MX')}</b></p>
-            </section>
 
             {shown && (
               <section className={box}>
@@ -242,6 +319,10 @@ export default function StudentRanking() {
               </section>
             )}
 
+              </>
+            )}
+            {tab === 'calendar' && (
+              <>
             <section className={box}>
               <h2 className={h2}>{L('Calendario', 'Calendar')}</h2>
               <ul className="text-sm">
@@ -254,22 +335,33 @@ export default function StudentRanking() {
               </ul>
             </section>
 
-            <details className={`${box} text-sm text-ivory/80`}>
-              <summary className="cursor-pointer text-ivory font-semibold">{L('Cómo se ganan los puntos', 'How points work')}</summary>
-              <ul className="list-disc pl-5 pt-2 space-y-1.5">
-                <li>{L('Tu lugar con score neto: 100, 80, 65, 55, 45, 40 y después 5 menos por lugar.', 'Your net-score place: 100, 80, 65, 55, 45, 40, then 5 fewer per place.')}</li>
-                <li>{L('Lugar de tu pareja: 60, 45, 35, 25, 15 y después 10.', 'Your pair’s place: 60, 45, 35, 25, 15, then 10.')}</li>
-                <li>{L('Mejora: 2 puntos por cada 1% contra tu etapa pasada.', 'Improvement: 2 points per 1% better than your last stage.')}</li>
-                <li>{L('Neto igual al par: 10 puntos, y 5 más por cada golpe debajo.', 'Net equal to par: 10 points, plus 5 for each stroke under.')}</li>
-                <li>{L('Al final del año: 100 puntos a quien más etapas jugó.', 'At year end: 100 points for whoever played the most stages.')}</li>
-                <li>{L('Tu handicap de liga baja 2% cada etapa y en 9 hoyos se usa la mitad.', 'Your league handicap drops 2% each stage; half of it applies over 9 holes.')}</li>
-              </ul>
-            </details>
+              </>
+            )}
           </>
         )}
       </main>
     </div>
   );
+}
+
+const CONFETTI = ['#F0C040', '#8FC9A8', '#F7F4EC', '#D98F5C', '#8AB4D8', '#F0C040', '#F7F4EC', '#8FC9A8', '#D98F5C', '#F0C040', '#8AB4D8', '#F7F4EC'];
+
+/** Cuenta de 0 al valor; sin animación si la persona pidió menos movimiento. */
+function useCountUp(value: number): number {
+  const [n, setN] = useState(value);
+  useEffect(() => {
+    if (!value || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return void setN(value);
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - t0) / 1100);
+      setN(Math.round(value * (1 - (1 - k) ** 3)));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return n;
 }
 
 const Line = ({ a, b }: { a: string; b: number }) => (

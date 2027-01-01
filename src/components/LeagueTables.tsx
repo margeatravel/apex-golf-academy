@@ -40,18 +40,18 @@ function Breakdown({ row, es }: { row: SeasonRow; es: boolean }) {
 /** Los tres primeros del año. Con menos de tres jugadores no se muestra. */
 function Podium({ rows, es }: { rows: SeasonRow[]; es: boolean }) {
   if (rows.length < 3) return null;
-  const cell = (r: SeasonRow, first: boolean) => {
+  const cell = (r: SeasonRow, first: boolean, delay: number) => {
     // El color global de los <p> taparía el negro sobre dorado.
     const ink = first ? { color: '#1a1405' } : undefined;
     return (
-    <li key={r.student_id} className={`min-w-0 rounded-lg px-1.5 text-center ${first ? 'bg-gold-accent py-5 text-black' : 'border border-white/10 bg-white/10 py-3 text-ivory'}`}>
+    <li key={r.student_id} style={{ animationDelay: `${delay}s` }} className={`league-rise min-w-0 rounded-t-xl rounded-b-md px-1.5 text-center ${first ? 'bg-gold-accent py-6 text-black' : `border border-white/10 bg-white/10 text-ivory ${r === rows[1] ? 'py-4' : 'py-2.5'}`}`}>
       <p style={ink} className={`font-heading font-bold ${first ? 'text-2xl' : 'text-lg text-gold-accent'}`}>{r.position}{es ? 'º' : ''}</p>
       <p style={ink} className="break-words text-sm font-medium leading-tight">{r.player_name}</p>
       <p style={ink} className="mt-1 text-base font-bold">{r.total.toLocaleString('es-MX')}</p>
     </li>
     );
   };
-  return <ol className="grid grid-cols-3 items-end gap-2" aria-label={es ? 'Primeros lugares' : 'Top three'}>{cell(rows[1], false)}{cell(rows[0], true)}{cell(rows[2], false)}</ol>;
+  return <ol className="grid grid-cols-3 items-end gap-2" aria-label={es ? 'Primeros lugares' : 'Top three'}>{cell(rows[1], false, 0.2)}{cell(rows[0], true, 0.45)}{cell(rows[2], false, 0)}</ol>;
 }
 
 /** Ranking anual: podio y lista. Al tocar a un jugador se ve su desglose. */
@@ -142,6 +142,21 @@ export function StageTable({ rows, mine = [], es, paid }: { rows: StageRow[]; mi
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Pestañas de la liga (alumno y Coach). */
+export function LeagueTabs<T extends string>({ tabs, value, onChange, label }: { tabs: { id: T; label: string; badge?: number }[]; value: T; onChange: (t: T) => void; label: string }) {
+  return (
+    <div role="tablist" aria-label={label} className="grid gap-1.5 rounded-xl league-glass p-1.5" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+      {tabs.map((t) => (
+        <button key={t.id} type="button" role="tab" aria-selected={t.id === value} onClick={() => onChange(t.id)}
+          className={`min-h-[44px] rounded-lg px-1 text-sm font-semibold transition-colors ${t.id === value ? 'bg-ivory text-black' : 'text-ivory/80'}`}>
+          <span style={t.id === value ? { color: '#0e2a20' } : undefined}>{t.label}</span>
+          {!!t.badge && <span className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-gold-accent px-1 text-xs" style={{ color: '#1a1405' }}>{t.badge}</span>}
+        </button>
+      ))}
     </div>
   );
 }

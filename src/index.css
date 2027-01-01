@@ -826,3 +826,17 @@
 }
 
 input[type="date"], input[type="datetime-local"], input[type="month"] { color-scheme: dark; }
+
+/* Junior Golf League: efectos de la vista de los niños */
+@keyframes league-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes league-pop { 0% { transform: scale(0); opacity: 0; } 70% { transform: scale(1.18); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes league-fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(340px) rotate(560deg); opacity: 0; } }
+@keyframes league-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(240, 192, 64, 0.55); } 50% { box-shadow: 0 0 0 10px rgba(240, 192, 64, 0); } }
+.league-rise { transform-origin: bottom; animation: league-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.league-pop { animation: league-pop 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.league-glow { animation: league-glow 2.2s ease-in-out infinite; }
+.league-confetti { position: absolute; top: -12px; width: 8px; height: 8px; border-radius: 2px; opacity: 0; pointer-events: none; animation: league-fall 2s ease-in both; }
+@media (prefers-reduced-motion: reduce) {
+  .league-rise, .league-pop, .league-glow { animation: none; }
+  .league-confetti { display: none; }
+}
